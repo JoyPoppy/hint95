@@ -133,6 +133,14 @@
   .answer { display:flex; align-items:center; gap:14px; background:#161a22; border:2px solid var(--warm); border-radius:14px; padding:12px 18px; margin:2px 0 12px; animation:pop .5s ease; }
   .answer .lb { color:var(--dim); font-size:14px; }
   .answer .wd { font-size:32px; font-weight:800; color:var(--warm); letter-spacing:1px; }
+  .pop { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(8,10,14,.62); z-index:50; animation:fadein .25s ease; cursor:pointer; }
+  .pop.out { animation:fadeout .35s ease forwards; }
+  .pop .box { background:#1c2029; border:3px solid var(--warm); border-radius:20px; padding:26px 40px 24px; text-align:center; box-shadow:0 0 60px rgba(242,193,78,.35); animation:pop .5s ease; max-width:86vw; }
+  .pop .lb { color:var(--dim); font-size:16px; }
+  .pop .wd { font-size:54px; font-weight:800; color:var(--warm); letter-spacing:2px; line-height:1.25; word-break:keep-all; }
+  .pop .sb { margin-top:8px; font-size:17px; font-weight:700; }
+  @keyframes fadein { from { opacity:0; } to { opacity:1; } }
+  @keyframes fadeout { to { opacity:0; } }
   .hist { margin-top:14px; display:flex; flex-direction:column; gap:6px; }
   .hist .hrow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13.5px; color:var(--dim); }
   .hist .hrow b { color:var(--ink); font-size:13.5px; min-width:74px; }
@@ -286,7 +294,7 @@ function orderLine() {
 
 async function setup() {
   const order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
-  G = { pts: [0, 0, 0, 0], played: [], turn: 0, round: 1, order, cur: -1, env: [], choice: [] };
+  G = { pts: [0, 0, 0, 0], played: [], turn: 0, round: 1, order, cur: -1, env: [], choice: [], record: [] };
   updateScore();
   const pool = freshWords(PACK * 4).sort(() => Math.random() - 0.5).slice(0, PACK * 4);
   const packs = [0, 1, 2, 3].map(i => pool.slice(i * PACK, i * PACK + PACK));
@@ -573,6 +581,7 @@ async function reveal(t, passed) {
   $('pips').innerHTML = pips();
   updateScore();
   const last = caught || w.round >= ROUNDS;
+  if (last && G.record) G.record.push({ round: G.round, hinter: 0, secret: w.secret, winners: winners.map(x => x.who), at: w.round });
   const verdict = caught ? '<div class="verdict" style="color:var(--hot)">정답은 「' + w.secret + '」 · 들켰습니다 · ' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>'
     : '<div class="verdict" style="color:var(--ok)">아무도 못 맞혔습니다 · 나 +' + gain + '점</div>';
   $('after').innerHTML = verdict + (last ? '' : '<div class="dim" style="margin-bottom:10px">다음 회차에는 새로운 95% 단어가 필요합니다. 탐정들은 공개된 단어를 모두 겹쳐 보고, 틀린 답은 지웁니다.</div>') +
@@ -581,7 +590,21 @@ async function reveal(t, passed) {
   autoNext(last ? 9 : 5);
 }
 
+function popAnswer(word, sub, color) {
+  const old = document.querySelector('.pop');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.className = 'pop';
+  el.innerHTML = '<div class="box"><div class="lb">정답</div><div class="wd">' + esc(word) + '</div><div class="sb" style="color:' + color + '">' + sub + '</div></div>';
+  const close = () => { if (!el.isConnected) return; el.classList.add('out'); setTimeout(() => el.remove(), 350); };
+  el.onclick = close;
+  document.body.appendChild(el);
+  setTimeout(close, 4200);
+}
+
 function autoNext(sec) {
+  const nb = $('next');
+  if (nb) nb.scrollIntoView({ block: 'center', behavior: 'smooth' });
   const b = $('next');
   if (!b) return;
   const label = b.textContent;
@@ -707,7 +730,7 @@ async function aiGuessPhase(v) {
   if (!solved) G.pts[w.hinter] += G.round;
   w.results[w.round - 1] = solved ? 'caught' : 'safe';
   const last = solved || w.round >= ROUNDS;
-  if (last) { w.ended = true; $('secretword').textContent = w.secret; }
+  if (last) { w.ended = true; $('secretword').textContent = w.secret; if (G.record) G.record.push({ round: G.round, hinter: w.hinter, secret: w.secret, winners: winners.map(x => x.who), at: w.round }); }
   $('pips').innerHTML = pips();
   updateScore();
   const iWon = winners.some(x => x.who === 0);
@@ -715,15 +738,19 @@ async function aiGuessPhase(v) {
     ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:' + (iWon ? 'var(--ok)' : 'var(--hot)') + '">' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>'
     : (last ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div>' : '') + '<div class="verdict" style="color:var(--warm)">' + (last ? '끝까지 아무도 못 맞혔습니다' : '정답은… 이 중에 없습니다') + ' · ' + PLAYERS[w.hinter].name + ' +' + G.round + '점</div>';
   $('after').innerHTML = verdict + '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button><div style="height:6px"></div>';
-  $('next').onclick = () => { if (last) nextTurn(); else { w.round++; aiRound(); } };
+  if (last) popAnswer(w.secret, solved ? winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점' : '끝까지 아무도 못 맞혔습니다', solved ? (iWon ? 'var(--ok)' : 'var(--hot)') : 'var(--ink)');
+  $('next').onclick = () => { const p = document.querySelector('.pop'); if (p) p.remove(); if (last) nextTurn(); else { w.round++; aiRound(); } };
   autoNext(last ? (solved ? 7 : 9) : 5);
 }
 
 function aiEnd() {
   const w = G.w;
   w.ended = true;
-  $('view').innerHTML = header() + '<div class="card"><h2>더 낼 힌트가 없습니다</h2><div style="margin-top:10px"><button id="next">' + nextLabel() + '</button></div></div>';
-  $('next').onclick = nextTurn;
+  if (G.record) G.record.push({ round: G.round, hinter: w.hinter, secret: w.secret, winners: [], at: w.round });
+  $('view').innerHTML = stage(0, '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:var(--warm)">더 낼 힌트가 없어 여기서 끝납니다</div><button id="next">' + nextLabel() + '</button>');
+  popAnswer(w.secret, '더 낼 힌트가 없어 여기서 끝납니다', 'var(--ink)');
+  $('next').onclick = () => { const p = document.querySelector('.pop'); if (p) p.remove(); nextTurn(); };
+  autoNext(9);
 }
 
 function finish() {
@@ -734,6 +761,8 @@ function finish() {
   const top = rows[0].pts, win = my === top;
   $('view').innerHTML = '<div class="card"><h2>최종 결과</h2><div class="verdict" style="color:' + (win ? 'var(--ok)' : 'var(--warm)') + '">' + (win ? (rows.filter(r => r.pts === top).length > 1 ? '공동 1등입니다' : '1등입니다') : rows[0].name + '의 승리') + '</div>' +
     '<table><tr><th>순위</th><th>점수</th></tr>' + rows.map((r, i) => '<tr><td class="' + (r.n === 0 ? 'me' : '') + '">' + (i + 1) + '. ' + r.face + ' ' + r.name + '</td><td>' + r.pts + '</td></tr>').join('') + '</table>' +
+    '<div class="dim" style="margin-top:18px">이번 게임의 비밀 단어</div><table><tr><th>출제</th><th>비밀 단어</th><th>결과</th></tr>' +
+    (G.record || []).map(r => '<tr><td>' + r.round + '라운드 ' + PLAYERS[r.hinter].face + ' ' + PLAYERS[r.hinter].name + '</td><td style="font-weight:800;color:var(--warm)">' + r.secret + '</td><td>' + (r.winners.length ? r.at + '회차에 ' + r.winners.map(n => PLAYERS[n].name).join(', ') : '아무도 못 맞힘') + '</td></tr>').join('') + '</table>' +
     '<div class="dim" style="margin-top:10px">' + (isBest ? '내 최고 기록을 새로 썼습니다.' : '내 최고 기록은 ' + best + '점입니다.') + '</div><div style="margin-top:16px"><button id="again">다시 하기</button></div></div>';
   G = null;
   updateScore();
