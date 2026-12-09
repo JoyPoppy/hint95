@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아슬아슬 95</title>
+<style>
+  :root { --bg:#12141b; --card:#1c2029; --line:#2d3340; --ink:#eceef4; --dim:#8a92a6; --hot:#ff7a59; --warm:#f2c14e; --cool:#5aa9e6; --ok:#58c98b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Pretendard","Malgun Gothic",sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 80px; }
+  h1 { font-size:26px; margin:0; letter-spacing:-0.5px; }
+  h1 b { color:var(--hot); }
+  h2 { font-size:17px; margin:0 0 10px; }
+  .top { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:16px; }
+  .top .sc { color:var(--dim); font-size:14px; }
+  .top .sc b { color:var(--ink); font-size:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px; }
+  .dim { color:var(--dim); font-size:14px; }
+  ul.rules { margin:10px 0 0; padding-left:20px; }
+  ul.rules li { margin:6px 0; }
+  button { background:var(--cool); color:#07121d; border:0; border-radius:10px; padding:11px 18px; font-size:16px; font-weight:700; cursor:pointer; font-family:inherit; }
+  button:disabled { opacity:.4; cursor:default; }
+  button.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); font-weight:500; }
+  input { background:#0e1016; border:1px solid var(--line); color:var(--ink); border-radius:10px; padding:11px 14px; font-size:17px; flex:1; min-width:0; font-family:inherit; }
+  input:focus { outline:2px solid var(--cool); }
+  .row { display:flex; gap:8px; align-items:center; }
+  .picks { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+  .picks button { flex:1; min-width:120px; font-size:20px; padding:18px 10px; background:#262c38; color:var(--ink); border:1px solid var(--line); }
+  .picks button:hover { border-color:var(--cool); }
+  .secret { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  .secret .word { font-size:30px; font-weight:800; }
+  .pips { display:flex; gap:6px; }
+  .pip { padding:4px 10px; border-radius:999px; border:1px solid var(--line); font-size:13px; color:var(--dim); }
+  .pip.on { border-color:var(--warm); color:var(--warm); }
+  .pip.done { border-color:var(--ok); color:var(--ok); }
+  .pip.fail { border-color:var(--hot); color:var(--hot); }
+  .msg { min-height:22px; margin-top:8px; font-size:14px; color:var(--hot); }
+  .tries { margin-top:6px; }
+  .try { display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:9px 0; border-top:1px solid var(--line); align-items:center; }
+  .try .w { font-size:17px; font-weight:600; }
+  .try .p { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
+  .try .parts { grid-column:1 / -1; display:flex; gap:12px; font-size:12.5px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .try .parts i { font-style:normal; color:var(--ink); }
+  .try.hit { background:rgba(255,122,89,.08); margin:0 -18px; padding:9px 18px; }
+  .clues { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 2px; }
+  .clue { background:#262c38; border-radius:8px; padding:5px 12px; font-weight:700; }
+  .clue small { color:var(--dim); font-weight:400; margin-left:6px; }
+  .det { display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
+  .det .face { width:40px; height:40px; border-radius:50%; background:#262c38; display:flex; align-items:center; justify-content:center; font-size:20px; flex:none; }
+  .det .who { flex:1; }
+  .det .who small { display:block; color:var(--dim); font-size:12.5px; }
+  .det .g { font-size:19px; font-weight:800; min-width:90px; text-align:right; }
+  .det .g.right { color:var(--hot); }
+  .det .g.wrong { color:var(--ok); }
+  .det .g.wait { color:var(--dim); font-weight:400; font-size:14px; }
+  .verdict { font-size:19px; font-weight:800; margin:14px 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
+  th, td { text-align:right; padding:5px 6px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--dim); font-weight:400; font-size:12.5px; }
+  td.me { color:var(--warm); font-weight:700; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:999px; }
+  .tag.d0 { background:rgba(255,122,89,.18); color:var(--hot); }
+  .tag.d1 { background:rgba(242,193,78,.18); color:var(--warm); }
+  .tag.d2 { background:rgba(88,201,139,.18); color:var(--ok); }
+  .grid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:12px; }
+  .tile { border:1px solid var(--line); border-radius:10px; padding:8px 4px; text-align:center; min-height:78px; background:#161a22; display:flex; flex-direction:column; justify-content:center; gap:1px; }
+  .tile.empty { border-style:dashed; background:transparent; color:#3a4150; font-size:13px; }
+  .tile .w { font-weight:700; font-size:15px; word-break:keep-all; line-height:1.25; }
+  .tile .p { font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .tile .x { font-size:10.5px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .tile.hit { border-color:var(--hot); background:rgba(255,122,89,.13); }
+  .tile.new { animation:drop .4s ease; }
+  @keyframes drop { from { transform:translateY(-16px); opacity:0; } to { transform:none; opacity:1; } }
+  .board { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:14px; }
+  .pl { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 6px 8px; text-align:center; }
+  .pl .f { font-size:22px; line-height:1; }
+  .pl .n { font-size:13px; color:var(--dim); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pl .s { font-size:26px; font-weight:800; line-height:1.15; font-variant-numeric:tabular-nums; }
+  .pl .b { font-size:11px; color:var(--dim); min-height:16px; }
+  .pl.me .n { color:var(--cool); font-weight:700; }
+  .pl.cur { border-color:var(--warm); box-shadow:0 0 0 1px var(--warm) inset; }
+  .pl.cur .b { color:var(--warm); font-weight:700; }
+  .pl.lead .s { color:var(--warm); }
+  .pl .a { margin-top:5px; padding:4px 4px; border-radius:8px; background:#262c38; font-weight:800; font-size:15px; min-height:30px; display:flex; align-items:center; justify-content:center; word-break:keep-all; line-height:1.2; }
+  .pl .a.wait { color:var(--dim); font-weight:400; font-size:13px; }
+  .pl .a.right { background:rgba(88,201,139,.22); color:var(--ok); box-shadow:0 0 0 2px var(--ok) inset; animation:pop .5s ease; }
+  .pl .a.wrong { color:#e08a8a; background:rgba(224,90,90,.12); animation:shake .45s ease; }
+  .pl.gain { animation:glow 2s ease; z-index:2; }
+  .pl.gain .s { animation:bump 1s ease; color:var(--warm); }
+  @keyframes glow { 0% { box-shadow:0 0 0 0 rgba(242,193,78,.95); transform:scale(1); } 20% { box-shadow:0 0 30px 8px rgba(242,193,78,.8); transform:scale(1.07); } 60% { box-shadow:0 0 18px 4px rgba(242,193,78,.5); transform:scale(1.02); } 100% { box-shadow:0 0 0 0 rgba(242,193,78,0); transform:scale(1); } }
+  @keyframes bump { 0% { transform:scale(1); } 30% { transform:scale(1.6); } 100% { transform:scale(1); } }
+  @keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-5px); } 50% { transform:translateX(5px); } 75% { transform:translateX(-3px); } }
+  .pl.win { border-color:var(--ok); }
+  @keyframes pop { 0% { transform:scale(.8); } 60% { transform:scale(1.12); } 100% { transform:scale(1); } }
+  .drum { animation:blink .7s ease infinite alternate; }
+  @keyframes blink { from { opacity:.45; } to { opacity:1; } }
+  .pl .plus { position:absolute; top:-12px; left:50%; margin-left:-30px; width:60px; background:var(--warm); color:#1d1503; font-weight:800; font-size:17px; border-radius:999px; padding:1px 0; box-shadow:0 4px 14px rgba(0,0,0,.45); animation:plus 2.4s ease forwards; }
+  @keyframes plus { 0% { transform:translateY(14px) scale(.6); opacity:0; } 15% { transform:translateY(0) scale(1.15); opacity:1; } 30% { transform:scale(1); } 85% { opacity:1; } 100% { transform:translateY(-10px); opacity:0; } }
+  @media (max-width:560px) { .grid { grid-template-columns:repeat(3,1fr); } .pl .s { font-size:22px; } }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:14px; }
+  .step { background:#161a22; border:1px solid var(--line); border-radius:12px; padding:14px 12px; display:flex; flex-direction:column; gap:4px; }
+  .step .num { width:26px; height:26px; border-radius:50%; background:var(--hot); color:#1a0d08; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:14px; margin-bottom:4px; }
+  .step b { font-size:17px; }
+  .step span { color:var(--dim); font-size:13.5px; line-height:1.45; }
+  .tip { margin-top:12px; font-size:14.5px; color:var(--dim); }
+  .tip b { color:var(--warm); }
+  details { margin-top:16px; color:var(--dim); font-size:14px; }
+  details summary { cursor:pointer; }
+  @media (max-width:560px) { .steps { grid-template-columns:1fr; } }
+  .tile { position:relative; }
+  .tile .pub { position:absolute; top:-8px; right:-6px; background:var(--hot); color:#1a0d08; font-size:10.5px; font-weight:800; border-radius:999px; padding:1px 7px; }
+  .rlabel { display:flex; align-items:baseline; gap:8px; margin-top:16px; font-size:14px; color:var(--dim); }
+  .rlabel b { color:var(--ink); font-size:15px; }
+  .stage .grid { margin-top:8px; }
+  .act { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+  .actt { font-size:16px; font-weight:700; margin-bottom:10px; }
+  .actt small { font-weight:400; color:var(--dim); font-size:13.5px; margin-left:6px; }
+  .reveal { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:12px; margin:4px 0 16px; }
+  .rv { position:relative; background:#262c38; border:2px solid var(--line); border-radius:14px; padding:12px 8px 14px; text-align:center; transition:transform .35s, border-color .35s, background .35s, opacity .35s, box-shadow .35s; }
+  .rv .rf { font-size:26px; line-height:1.1; }
+  .rv .rn { font-size:12.5px; color:var(--dim); }
+  .rv .ra { font-size:27px; font-weight:800; margin-top:6px; min-height:40px; color:#4a5263; word-break:keep-all; line-height:1.3; }
+  .rv.flip { animation:flip .55s ease; }
+  .rv.flip .ra { color:var(--ink); }
+  @keyframes flip { 0% { transform:rotateX(90deg) scale(.9); } 60% { transform:rotateX(-12deg) scale(1.05); } 100% { transform:none; } }
+  .rv.right { border-color:var(--ok); background:rgba(88,201,139,.18); transform:scale(1.07); box-shadow:0 0 28px rgba(88,201,139,.55); }
+  .rv.right .ra { color:var(--ok); }
+  .rv.wrong { opacity:.55; }
+  .rv.wrong .ra { color:#e08a8a; text-decoration:line-through; }
+  .rv .rp { position:absolute; top:-13px; right:-8px; background:var(--warm); color:#1d1503; font-weight:800; border-radius:999px; padding:2px 11px; font-size:16px; box-shadow:0 4px 14px rgba(0,0,0,.45); animation:pop .5s ease; }
+  .answer { display:flex; align-items:center; gap:14px; background:#161a22; border:2px solid var(--warm); border-radius:14px; padding:12px 18px; margin:2px 0 12px; animation:pop .5s ease; }
+  .answer .lb { color:var(--dim); font-size:14px; }
+  .answer .wd { font-size:32px; font-weight:800; color:var(--warm); letter-spacing:1px; }
+  .hist { margin-top:14px; display:flex; flex-direction:column; gap:6px; }
+  .hist .hrow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13.5px; color:var(--dim); }
+  .hist .hrow b { color:var(--ink); font-size:13.5px; min-width:74px; }
+  .hist .hrow span { background:#262c38; border-radius:8px; padding:3px 9px; color:#c9a0a0; }
+  .minerow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; font-size:13.5px; color:var(--dim); }
+  .minerow span { background:#262c38; border-radius:8px; padding:3px 10px; color:var(--dim); text-decoration:line-through; }
+  .envs { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:14px; }
+  .env { background:#262c38; border:1px solid var(--line); border-radius:12px; padding:14px 6px; text-align:center; color:var(--ink); font-size:14px; font-weight:500; display:flex; flex-direction:column; gap:4px; align-items:center; min-height:92px; justify-content:center; }
+  .env .ic { font-size:30px; line-height:1; }
+  .env.open { cursor:pointer; border-color:var(--cool); }
+  .env.open:hover { background:#2f3745; }
+  .env.gone { opacity:.55; background:transparent; }
+  .env.mine { border-color:var(--warm); opacity:1; }
+  .wordpick { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:12px; }
+  .wordpick button { background:#262c38; color:var(--ink); border:1px solid var(--line); font-size:17px; padding:16px 4px 10px; word-break:keep-all; display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .wordpick button small { font-size:12px; font-weight:600; color:var(--dim); min-height:16px; }
+  .wordpick button.r1 { border-color:var(--warm); } .wordpick button.r1 small { color:var(--warm); }
+  .wordpick button.r2 { border-color:var(--hot); } .wordpick button.r2 small { color:var(--hot); }
+  .orderline { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+  .orderline span { background:#262c38; border-radius:999px; padding:5px 12px; font-weight:700; font-size:14.5px; }
+  @media (max-width:560px) { .envs, .wordpick { grid-template-columns:repeat(2,1fr); } }
+  .hide { display:none; }
+  .foot { text-align:center; color:var(--dim); font-size:12.5px; margin-top:20px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>아슬아슬 <b>95</b></h1>
+    <div class="sc" id="scorebar"></div>
+  </div>
+  <div class="board hide" id="board"></div>
+  <div id="view"><div class="card dim">불러오는 중…</div></div>
+  <div class="foot" id="foot">프로토타입 · 채점표 밖 단어는 어림값(최대 89.9%)으로 나옵니다</div>
+</main>
+<script>
+const TH = 95, MAX_TRY = 10, ROUNDS = 3, GAME_ROUNDS = 2, PACK = 5, D = 300, POOL = 5000;
+const DETS = [
+  { name: '김초보', desc: '떠오르는 대로 찍습니다', wt: [2, 2, 2, 2, 1, 1, 1, 1], face: '🙂' },
+  { name: '박눈치', desc: '그럴듯한 답 쪽으로 기웁니다', wt: [4, 3, 2, 1, 1, 1], face: '🧐' },
+  { name: '명탐정 홍', desc: '가장 뻔한 답을 놓치지 않습니다', wt: [6, 3, 2, 1], face: '🕵️' }
+];
+const PLAYERS = [{ name: '나', desc: '', face: '😎' }].concat(DETS);
+let scores = {}, guess = {}, words = [], ix = new Map(), vecs = null, norms = null;
+let G = null;
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = p => p.toFixed(1) + '%';
+const color = p => p >= TH ? 'var(--hot)' : p >= 80 ? 'var(--warm)' : 'var(--cool)';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const avg = v => (v[0] + v[1] + v[2]) / 3;
+const jo = (s, a, b) => ((s.charCodeAt(s.length - 1) - 0xAC00) % 28 ? a : b);
+const iga = s => s + ((s.charCodeAt(s.length - 1) - 0xAC00) % 28 ? '이' : '가');
+
+async function load() {
+  [scores, guess, words] = await Promise.all(['scores.json', 'guess.json', 'words.json'].map(f => fetch(f, { cache: 'no-store' }).then(r => r.json())));
+  words.forEach((w, i) => ix.set(w, i));
+  vecs = new Int8Array(await fetch('vecs.bin').then(r => r.arrayBuffer()));
+  norms = new Float32Array(words.length);
+  for (let i = 0; i < words.length; i++) {
+    let s = 0;
+    const o = i * D;
+    for (let k = 0; k < D; k++) s += vecs[o + k] * vecs[o + k];
+    norms[i] = Math.sqrt(s);
+  }
+  $('foot').textContent = '프로토타입 · 비밀 단어 ' + Object.keys(scores).length + '개 · 채점표 밖 단어는 어림값(최대 89.9%)으로 나옵니다';
+  title();
+}
+
+function cosAll(i) {
+  const out = new Float32Array(words.length), a = i * D;
+  for (let j = 0; j < words.length; j++) {
+    let s = 0;
+    const b = j * D;
+    for (let k = 0; k < D; k++) s += vecs[a + k] * vecs[b + k];
+    out[j] = s / (norms[i] * norms[j]);
+  }
+  return out;
+}
+function rankIn(sc, i, j) {
+  let r = 1;
+  for (let k = 0; k < sc.length; k++) if (k !== i && sc[k] > sc[j]) r++;
+  return r;
+}
+function roughScore(secret, w) {
+  const i = ix.get(secret), j = ix.get(w);
+  const r = Math.sqrt(rankIn(cosAll(i), i, j) * rankIn(cosAll(j), j, i));
+  const L = Math.log10(r);
+  return Math.max(0, Math.min(89.9, 97 - 6 * L - 4 * L * L));
+}
+function roughGuesses(w) {
+  if (!ix.has(w)) return [];
+  const i = ix.get(w), sc = cosAll(i), idx = [];
+  for (let k = 0; k < Math.min(POOL, words.length); k++) if (k !== i && words[k].length > 1 && !words[k].includes(w) && !w.includes(words[k])) idx.push(k);
+  idx.sort((x, y) => sc[y] - sc[x]);
+  return idx.slice(0, 8).map(k => words[k]);
+}
+function scoreOf(secret, w) {
+  const t = scores[secret][w];
+  if (t) return { p: Math.round(avg(t) * 10) / 10, parts: t };
+  if (ix.has(w) && ix.has(secret)) return { p: Math.round(roughScore(secret, w) * 10) / 10, parts: null };
+  return null;
+}
+function over95(secret, used) {
+  const t = scores[secret];
+  return Object.keys(t).filter(c => avg(t[c]) >= TH && !used.has(c) && !c.includes(secret) && !secret.includes(c));
+}
+
+function updateScore() {
+  const best = +(localStorage.getItem('hint95_best') || 0);
+  $('scorebar').innerHTML = G ? '<b>' + G.round + '</b> / ' + GAME_ROUNDS + ' 라운드 · 한 번에 <b>' + G.round + '</b>점' : '내 최고 기록 ' + best + '점';
+  const bd = $('board');
+  if (!G) { bd.classList.add('hide'); return; }
+  bd.classList.remove('hide');
+  const top = Math.max.apply(null, G.pts), shown = G.shown || [0, 0, 0, 0];
+  bd.innerHTML = PLAYERS.map((p, n) => {
+    const at = G.order.indexOf(n) + 1, cur = G.cur === n && !G.over;
+    const badge = cur ? '출제 중' : (at < G.turn || G.over ? '출제 끝' : at + '번째 출제');
+    const diff = G.pts[n] - shown[n], an = G.ans && G.ans[n];
+    return '<div class="pl' + (n === 0 ? ' me' : '') + (an && an.st === 'right' ? ' win' : '') + (diff > 0 ? ' gain' : '') + (cur ? ' cur' : '') + (top > 0 && G.pts[n] === top ? ' lead' : '') + '"><div class="f">' + p.face + '</div><div class="n">' + p.name + '</div><div class="s">' + G.pts[n] + '</div><div class="b">' + badge + '</div>' + (G.ans ? '<div class="a ' + (an ? an.st : 'wait') + '">' + (an ? (an.st === 'right' ? '✓ ' : an.st === 'wrong' ? '✕ ' : '') + esc(an.g) : (cur ? '출제자' : '')) + '</div>' : '') + (diff > 0 ? '<span class="plus">+' + diff + '점</span>' : '') + '</div>';
+  }).join('');
+  G.shown = G.pts.slice();
+}
+
+function title() {
+  G = null;
+  updateScore();
+  $('view').innerHTML = '<div class="card"><h2 style="font-size:20px">들키지 않고 95%를 넘겨라</h2>' +
+    '<div class="steps">' +
+    '<div class="step"><div class="num">1</div><b>숨긴다</b><span>출제자가 비밀 단어를 정합니다</span></div>' +
+    '<div class="step"><div class="num">2</div><b>95%를 찾는다</b><span>비밀 단어와 95% 이상 이어지는 힌트를 찾으면 그 단어만 공개됩니다</span></div>' +
+    '<div class="step"><div class="num">3</div><b>맞힌다</b><span>맞히면 점수를 얻고, 아무도 못 맞히면 출제자가 얻습니다</span></div>' +
+    '</div>' +
+    '<div class="tip">반대말도, 늘 같이 쓰는 말도 높게 나옵니다. <b>95%는 넘되 뻔하지 않게!</b></div>' +
+    '<div style="margin-top:16px"><button id="start">시작</button></div>' +
+    '<details><summary>자세한 규칙</summary><ul class="rules">' +
+    '<li>모두가 한 번씩 출제하면 1라운드입니다. ' + GAME_ROUNDS + '라운드를 합니다.</li>' +
+    '<li>연관도는 AI가 의미 · 문맥 · 관계 세 관점으로 매긴 점수의 평균입니다.</li>' +
+    '<li>힌트 시도는 회차마다 ' + MAX_TRY + '번. 못 넘기면 AI가 95% 이상인 단어를 대신 골라 공개합니다.</li>' +
+    '<li>한 번의 출제에서 맞힐 기회는 3회차까지입니다. 아무도 못 맞히면 출제자가 점수를 얻고 다음 회차로 갑니다.</li>' +
+    '<li>점수는 라운드 숫자만큼입니다. 1라운드는 1점, 2라운드는 2점(회차와 상관없음).</li>' +
+    '<li>시작할 때 순번을 뽑고, 순번대로 단어 ' + PACK + '개가 든 봉투를 고릅니다. 그중 라운드마다 쓸 단어를 정합니다. 2라운드는 순번을 새로 뽑습니다.</li>' +
+    '<li>비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.</li>' +
+    '</ul></details></div>';
+  $('start').onclick = setup;
+}
+
+function orderLine() {
+  return '<div class="orderline">' + G.order.map((n, i) => '<span>' + (i + 1) + '. ' + PLAYERS[n].face + ' ' + PLAYERS[n].name + '</span>').join('') + '</div>';
+}
+
+async function setup() {
+  const order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+  G = { pts: [0, 0, 0, 0], played: [], turn: 0, round: 1, order, cur: -1, env: [], choice: [] };
+  updateScore();
+  const pool = freshWords(PACK * 4).sort(() => Math.random() - 0.5).slice(0, PACK * 4);
+  const packs = [0, 1, 2, 3].map(i => pool.slice(i * PACK, i * PACK + PACK));
+  const taken = [null, null, null, null];
+  let waiting = null;
+  const draw = msg => {
+    $('view').innerHTML = '<div class="card"><h2>순번을 뽑았습니다</h2>' + orderLine() +
+      '<div class="dim" style="margin-top:14px">' + msg + '</div>' +
+      '<div class="envs">' + taken.map((t, i) => t === null
+        ? '<button class="env' + (waiting ? ' open' : '') + '" data-i="' + i + '"' + (waiting ? '' : ' disabled') + '><span class="ic">✉️</span>봉투 ' + (i + 1) + '</button>'
+        : '<div class="env gone' + (t === 0 ? ' mine' : '') + '"><span class="ic">' + PLAYERS[t].face + '</span>' + PLAYERS[t].name + '</div>').join('') + '</div></div>';
+    if (waiting) $('view').querySelectorAll('.env.open').forEach(b => b.onclick = () => { const f = waiting; waiting = null; f(+b.dataset.i); });
+  };
+  for (const who of order) {
+    let i;
+    if (who === 0) {
+      i = await new Promise(res => { waiting = res; draw('내 차례입니다. 봉투를 하나 고르세요. 봉투마다 단어 ' + PACK + '개가 들어 있습니다.'); });
+    } else {
+      draw(iga(PLAYERS[who].name) + ' 봉투를 고르는 중…');
+      await sleep(1000);
+      const free = taken.map((t, k) => t === null ? k : -1).filter(k => k >= 0);
+      i = free[Math.floor(Math.random() * free.length)];
+    }
+    if (!G) return;
+    taken[i] = who;
+    G.env[who] = packs[i];
+    if (who !== 0) G.choice[who] = packs[i].slice().sort(() => Math.random() - 0.5).slice(0, GAME_ROUNDS);
+  }
+  draw('모두 봉투를 뽑았습니다.');
+  await sleep(600);
+  chooseWords();
+}
+
+function chooseWords() {
+  const mine = G.env[0], sel = [];
+  const draw = () => {
+    $('view').innerHTML = '<div class="card"><h2>내 봉투 · 라운드마다 쓸 단어를 고르세요</h2>' +
+      '<div class="dim">먼저 누른 단어가 1라운드(1점씩), 다음에 누른 단어가 2라운드(2점씩)의 비밀 단어가 됩니다. 다시 누르면 취소됩니다.</div>' +
+      '<div class="wordpick">' + mine.map(w => { const k = sel.indexOf(w); return '<button data-w="' + w + '" class="' + (k >= 0 ? 'r' + (k + 1) : '') + '">' + w + '<small>' + (k >= 0 ? (k + 1) + '라운드' : '') + '</small></button>'; }).join('') + '</div>' +
+      '<div style="margin-top:16px"><button id="start"' + (sel.length < GAME_ROUNDS ? ' disabled' : '') + '>게임 시작</button></div>' +
+      '<div class="dim" style="margin-top:14px">1라운드 순번</div>' + orderLine() + '</div>';
+    $('view').querySelectorAll('.wordpick button').forEach(b => b.onclick = () => {
+      const k = sel.indexOf(b.dataset.w);
+      if (k >= 0) sel.splice(k, 1); else if (sel.length < GAME_ROUNDS) sel.push(b.dataset.w);
+      draw();
+    });
+    $('start').onclick = () => { G.choice[0] = sel.slice(); nextTurn(); };
+  };
+  draw();
+}
+
+async function newOrder() {
+  G.order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+  G.cur = -1;
+  G.w = null;
+  G.ans = null;
+  updateScore();
+  $('view').innerHTML = '<div class="card"><h2>' + G.round + '라운드 순번을 새로 뽑았습니다</h2>' + orderLine() +
+    '<div class="dim" style="margin-top:12px">이번 라운드는 맞히거나 버틸 때마다 ' + G.round + '점입니다. 곧 시작합니다…</div></div>';
+  await sleep(3200);
+  if (G) nextTurn();
+}
+
+function nextTurn() {
+  updateScore();
+  if (G.turn >= G.order.length) {
+    if (G.round >= GAME_ROUNDS) { G.over = true; return finish(); }
+    G.round++;
+    G.turn = 0;
+    return newOrder();
+  }
+  const h = G.order[G.turn];
+  G.turn++;
+  G.cur = h;
+  G.w = null;
+  G.ans = null;
+  updateScore();
+  startWord(G.choice[h][G.round - 1], h);
+}
+
+function freshWords(need) {
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); } catch (e) {}
+  const all = Object.keys(scores).filter(s => !G.played.includes(s));
+  const fresh = all.filter(s => !seen.includes(s));
+  if (fresh.length >= (need || 3)) return fresh;
+  localStorage.setItem('hint95_seen', JSON.stringify(G.played));
+  return all;
+}
+
+function pick() {
+  const rest = freshWords().sort(() => Math.random() - 0.5).slice(0, 3);
+  $('view').innerHTML = '<div class="card"><h2>' + G.round + '라운드 · 😎 내 출제 차례</h2><div class="dim">비밀 단어를 고르세요. 95%를 넘는 말이 많으면서도 탐정이 헷갈릴 만한 단어가 유리합니다.</div><div class="picks">' +
+    rest.map(s => '<button data-s="' + s + '">' + s + '</button>').join('') + '</div></div>';
+  $('view').querySelectorAll('.picks button').forEach(b => b.onclick = () => startWord(b.dataset.s, 0));
+}
+
+function startWord(s, hinter) {
+  G.played.push(s);
+  try { const seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); seen.push(s); localStorage.setItem('hint95_seen', JSON.stringify(seen)); } catch (e) {}
+  G.w = { secret: s, hinter, round: 1, clues: [], used: new Set(), elim: new Set(), earned: 0, results: [], tries: [], log: [], mine: [], hist: [], ended: false };
+  if (hinter === 0) round(); else aiRound();
+}
+
+function pips() {
+  const w = G.w;
+  let h = '';
+  for (let r = 1; r <= ROUNDS; r++) {
+    const res = w.results[r - 1];
+    const cls = res ? (res === 'caught' ? 'fail' : 'done') : (r === w.round ? 'on' : '');
+    h += '<span class="pip ' + cls + '">' + r + '회차</span>';
+  }
+  return h;
+}
+
+function header() {
+  const w = G.w, show = w.hinter === 0 || w.ended;
+  return '<div class="card"><div class="secret"><div><div class="dim">출제자 ' + PLAYERS[w.hinter].face + ' ' + PLAYERS[w.hinter].name + ' · 비밀 단어</div><div class="word" id="secretword">' + (show ? w.secret : '？？？') + '</div></div><div class="pips" id="pips">' + pips() + '</div></div>' +
+    (w.clues.length ? '<div class="dim" style="margin-top:10px">공개된 단어</div><div class="clues">' + w.clues.map(c => '<span class="clue">' + esc(c.w) + '<small>' + fmt(c.p) + '</small></span>').join('') + '</div>' : '') + '</div>';
+}
+
+function tryHtml(t, hit) {
+  return '<div class="try' + (hit ? ' hit' : '') + '"><span class="w">' + esc(t.w) + '</span><span class="p" style="color:' + color(t.p) + '">' + fmt(t.p) + '</span>' +
+    '<span class="parts">' + (t.parts ? '<span>의미 <i>' + t.parts[0] + '</i></span><span>문맥 <i>' + t.parts[1] + '</i></span><span>관계 <i>' + t.parts[2] + '</i></span>' : (t.plain ? '' : '<span>채점표에 없는 단어라 어림값입니다</span>')) + (t.auto ? '<span style="color:var(--warm)">AI가 대신 고름</span>' : '') + '</span></div>';
+}
+
+function tileHtml(t, fresh) {
+  const x = t.auto ? 'AI가 고름' : t.parts ? t.parts.join(' · ') : (t.plain ? '' : '어림값');
+  return '<div class="tile' + (t.p >= TH ? ' hit' : '') + (fresh ? ' new' : '') + '"><span class="w">' + esc(t.w) + '</span><span class="p" style="color:' + color(t.p) + '">' + fmt(t.p) + '</span>' + (x ? '<span class="x">' + x + '</span>' : '') + (t.p >= TH ? '<span class="pub">공개</span>' : '') + '</div>';
+}
+function gridHtml(list, slots, freshLast) {
+  let h = list.map((t, n) => tileHtml(t, freshLast && n === list.length - 1)).join('');
+  for (let n = list.length; n < slots; n++) h += '<div class="tile empty">' + (n + 1) + '</div>';
+  return h;
+}
+
+function histHtml() {
+  const w = G.w;
+  if (!w.hist.length) return '';
+  return '<div class="hist">' + w.hist.map(h => '<div class="hrow"><b>' + h.round + '회차 틀린 답</b>' + h.list.map(x => '<span>' + PLAYERS[x.who].face + ' ' + esc(x.g || '모르겠다') + '</span>').join('') + '</div>').join('') + '</div>';
+}
+
+function stage(slots, action) {
+  const w = G.w, show = w.hinter === 0 || w.ended;
+  let board = '';
+  for (let r = 1; r <= w.round; r++) {
+    const rs = w.log.filter(t => t.round === r), cur = r === w.round;
+    if (!rs.length && !cur) continue;
+    board += '<div class="rlabel"><b>' + r + '회차</b>' + (cur ? '<span id="left"></span>' : '') + '</div><div class="grid"' + (cur ? ' id="tries"' : '') + '>' + gridHtml(rs, cur ? slots : 0, false) + '</div>';
+  }
+  return '<div class="card stage"><div class="secret"><div><div class="dim">출제자 ' + PLAYERS[w.hinter].face + ' ' + PLAYERS[w.hinter].name + ' · 비밀 단어</div><div class="word" id="secretword">' + (show ? w.secret : '？？？') + '</div></div><div class="pips" id="pips">' + pips() + '</div></div>' +
+    board + histHtml() + '<div class="act">' + action + '</div></div>';
+}
+
+function logCard(upTo) {
+  const w = G.w, rows = w.log.filter(t => t.round <= upTo);
+  if (!rows.length) return '';
+  let h = '<div class="card"><h2>' + (w.hinter === 0 ? '내가' : iga(PLAYERS[w.hinter].name)) + ' 넣어 본 단어 <span class="dim">· ' + rows.length + '개</span></h2>';
+  for (let r = 1; r <= upTo; r++) {
+    const rs = rows.filter(t => t.round === r);
+    if (!rs.length) continue;
+    h += '<div class="dim" style="margin-top:8px">' + r + '회차</div><div class="grid">' + gridHtml(rs, 0, false) + '</div>';
+  }
+  return h + '</div>';
+}
+
+function round() {
+  G.ans = null;
+  updateScore();
+  const w = G.w;
+  w.tries = [];
+  $('view').innerHTML = stage(MAX_TRY, '<div class="actt">힌트 넣기<small>95% 이상이 나오면 그 단어가 공개됩니다</small></div>' +
+    '<div class="row"><input id="in" placeholder="명사를 입력하세요" autocomplete="off" maxlength="12"><button id="go">채점</button></div>' +
+    '<div class="msg" id="msg"></div><div class="dim" style="font-size:12.5px">블록 아래 작은 숫자는 의미 · 문맥 · 관계 점수입니다.</div>');
+  const left = () => { $('left').textContent = '남은 시도 ' + (MAX_TRY - w.tries.length); };
+  left();
+  const submit = () => {
+    const v = $('in').value.trim().replace(/\s+/g, '');
+    $('msg').textContent = '';
+    if (!v) return;
+    if (!/^[가-힣]+$/.test(v)) { $('msg').textContent = '한글 명사만 입력할 수 있습니다.'; return; }
+    if (v === w.secret || v.includes(w.secret) || w.secret.includes(v)) { $('msg').textContent = '비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.'; return; }
+    if (w.used.has(v)) { $('msg').textContent = '이미 써 본 단어입니다.'; return; }
+    const sc = scoreOf(w.secret, v);
+    if (!sc) { $('msg').textContent = '채점할 수 없는 단어입니다. 다른 명사를 넣어 보세요. (시도는 줄지 않습니다)'; return; }
+    w.used.add(v);
+    const t = { w: v, p: sc.p, parts: sc.parts };
+    w.tries.push(t);
+    w.log.push({ w: t.w, p: t.p, parts: t.parts, round: w.round });
+    $('in').value = '';
+    const hit = t.p >= TH;
+    $('tries').innerHTML = gridHtml(w.tries, MAX_TRY, true);
+    left();
+    if (hit) return reveal(t, true);
+    if (w.tries.length >= MAX_TRY) return failRound();
+    $('in').focus();
+  };
+  $('go').onclick = submit;
+  $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
+  $('in').focus();
+}
+
+function failRound() {
+  const w = G.w, pool = over95(w.secret, w.used);
+  if (!pool.length) { w.results[w.round - 1] = 'caught'; return review(); }
+  const c = pool[Math.floor(Math.random() * pool.length)];
+  w.used.add(c);
+  const sc = scoreOf(w.secret, c);
+  w.log.push({ w: c, p: sc.p, parts: sc.parts, round: w.round, auto: true });
+  reveal({ w: c, p: sc.p }, false);
+}
+
+function ranking() {
+  const w = G.w, m = new Map(), clueSet = new Set(w.clues.map(c => c.w));
+  for (const c of w.clues) {
+    const list = guess[c.w] || (c.rough = c.rough || roughGuesses(c.w));
+    list.forEach((g, n) => {
+      if (w.elim.has(g) || clueSet.has(g)) return;
+      m.set(g, (m.get(g) || 0) + 1 / (n + 1));
+    });
+  }
+  return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+}
+
+function samplePick(d, rank, secret) {
+  const n = Math.min(d.wt.length, rank.length);
+  if (!n) return { g: null, right: false };
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += d.wt[i];
+  let r = Math.random() * sum, i = 0;
+  while (i < n - 1 && r >= d.wt[i]) { r -= d.wt[i]; i++; }
+  return { g: rank[i], right: rank[i] === secret };
+}
+
+async function showGuesses(list) {
+  const row = $('in') && $('in').closest('.row');
+  if (row) row.classList.add('hide');
+  $('after').insertAdjacentHTML('beforebegin', '<div class="reveal" id="reveal">' + list.map((x, n) => '<div class="rv" id="rv' + n + '"><div class="rf">' + PLAYERS[x.who].face + '</div><div class="rn">' + PLAYERS[x.who].name + '</div><div class="ra">?</div></div>').join('') + '</div>');
+  $('after').innerHTML = '';
+  G.ans = [null, null, null, null];
+  list.forEach(x => { G.ans[x.who] = { g: '생각 중…', st: 'wait' }; });
+  updateScore();
+  for (let n = 0; n < list.length; n++) {
+    const x = list[n];
+    await sleep(x.who === 0 ? 500 : 1100);
+    G.ans[x.who] = { g: x.g || '모르겠다', st: 'shown' };
+    updateScore();
+    const el = $('rv' + n);
+    el.querySelector('.ra').textContent = x.g || '모르겠다';
+    el.classList.add('flip');
+  }
+  await sleep(1000);
+  $('after').innerHTML = '<div class="verdict drum">정답은…</div>';
+  await sleep(1700);
+  list.forEach((x, n) => {
+    G.ans[x.who].st = x.right ? 'right' : 'wrong';
+    const el = $('rv' + n);
+    el.classList.remove('flip');
+    el.classList.add(x.right ? 'right' : 'wrong');
+    if (x.right) el.insertAdjacentHTML('beforeend', '<span class="rp">+' + G.round + '점</span>');
+  });
+  updateScore();
+}
+
+async function reveal(t, passed) {
+  const w = G.w;
+  $('in').disabled = true;
+  $('go').disabled = true;
+  w.clues.push({ w: t.w, p: t.p, auto: !passed });
+  const rank = ranking();
+  const list = [1, 2, 3].map(who => Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret)));
+  await sleep(500);
+  $('view').innerHTML = stage(0, '<div class="actt">탐정들의 추리<small>' + (passed ? '「' + esc(t.w) + '」' + jo(t.w, '이', '가') + ' 공개됐습니다' : MAX_TRY + '번 안에 못 넘겨 AI가 「' + esc(t.w) + '」' + jo(t.w, '을', '를') + ' 대신 공개했습니다') + '</small></div>' +
+    '<div id="after"></div>');
+  await showGuesses(list);
+  const winners = list.filter(x => x.right);
+  if (!winners.length) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
+  list.forEach(x => { if (!x.right && x.g) w.elim.add(x.g); });
+  winners.forEach(x => { G.pts[x.who] += G.round; });
+  const caught = winners.length > 0, gain = caught ? 0 : G.round;
+  w.earned += gain;
+  G.pts[0] += gain;
+  w.results[w.round - 1] = caught ? 'caught' : 'safe';
+  $('pips').innerHTML = pips();
+  updateScore();
+  const last = caught || w.round >= ROUNDS;
+  const verdict = caught ? '<div class="verdict" style="color:var(--hot)">정답은 「' + w.secret + '」 · 들켰습니다 · ' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>'
+    : '<div class="verdict" style="color:var(--ok)">아무도 못 맞혔습니다 · 나 +' + gain + '점</div>';
+  $('after').innerHTML = verdict + (last ? '' : '<div class="dim" style="margin-bottom:10px">다음 회차에는 새로운 95% 단어가 필요합니다. 탐정들은 공개된 단어를 모두 겹쳐 보고, 틀린 답은 지웁니다.</div>') +
+    '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button>' + (last ? summaryHtml() : '') + '<div style="height:6px"></div>';
+  $('next').onclick = () => { if (last) nextTurn(); else { w.round++; round(); } };
+  autoNext(last ? 9 : 5);
+}
+
+function autoNext(sec) {
+  const b = $('next');
+  if (!b) return;
+  const label = b.textContent;
+  let n = sec;
+  b.innerHTML = label + ' <small style="opacity:.7;font-weight:500">' + n + '</small>';
+  const t = setInterval(() => {
+    if ($('next') !== b) { clearInterval(t); return; }
+    n--;
+    if (n <= 0) { clearInterval(t); b.click(); return; }
+    b.innerHTML = label + ' <small style="opacity:.7;font-weight:500">' + n + '</small>';
+  }, 1000);
+  b.addEventListener('click', () => clearInterval(t));
+}
+
+function danger(secret, c) {
+  const list = guess[c];
+  if (!list) return { t: '자료 없음', c: 'd1', r: 4 };
+  const r = list.indexOf(secret);
+  if (r < 0) return { t: '후보에 없음', c: 'd2', r: 9 };
+  if (r === 0) return { t: '1순위로 의심', c: 'd0', r: 0 };
+  if (r < 3) return { t: (r + 1) + '순위로 의심', c: 'd1', r: r };
+  return { t: (r + 1) + '순위로 의심', c: 'd2', r: r };
+}
+
+function nextLabel() { return G.turn < G.order.length ? '다음 차례' : (G.round >= GAME_ROUNDS ? '최종 결과 보기' : (G.round + 1) + '라운드 순번 뽑기'); }
+
+function summaryHtml() {
+  const w = G.w, total = over95(w.secret, new Set()).length;
+  return '<div class="dim" style="margin-top:12px">「' + w.secret + '」 출제로 ' + w.earned + '점. 이 단어에는 95%를 넘는 말이 ' + total + '개 숨어 있었습니다.</div>' +
+    '<table><tr><th>공개된 단어</th><th>연관도</th><th>탐정의 의심</th></tr>' + w.clues.map(c => { const d = danger(w.secret, c.w); return '<tr><td>' + esc(c.w) + (c.auto ? ' <span class="dim">(AI가 고름)</span>' : '') + '</td><td>' + c.p.toFixed(1) + '</td><td><span class="tag ' + d.c + '">' + d.t + '</span></td></tr>'; }).join('') + '</table>';
+}
+
+function review() {
+  const w = G.w, total = over95(w.secret, new Set()).length;
+  const caught = w.results.includes('caught');
+  $('view').innerHTML = header() + '<div class="card"><h2>「' + w.secret + '」 출제로 ' + w.earned + '점</h2>' +
+    '<div style="margin:4px 0 14px"><button id="next">' + nextLabel() + '</button></div>' +
+    '<div class="dim">' + (caught ? w.results.length + '회차에서 들켰습니다.' : '세 회차를 모두 버텼습니다.') + ' 이 단어에는 95%를 넘는 말이 ' + total + '개 숨어 있었습니다.</div>' +
+    (w.clues.length ? '<table><tr><th>공개된 단어</th><th>연관도</th><th>탐정의 의심</th></tr>' + w.clues.map(c => { const d = danger(w.secret, c.w); return '<tr><td>' + esc(c.w) + (c.auto ? ' <span class="dim">(AI가 고름)</span>' : '') + '</td><td>' + c.p.toFixed(1) + '</td><td><span class="tag ' + d.c + '">' + d.t + '</span></td></tr>'; }).join('') + '</table>' : '') +
+    '</div>' + logCard(ROUNDS);
+  $('next').onclick = nextTurn;
+  window.scrollTo(0, 0);
+}
+
+function aiPickClue() {
+  const w = G.w, pool = over95(w.secret, w.used).map(c => ({ c, r: danger(w.secret, c).r })).sort((a, b) => b.r - a.r || Math.random() - 0.5);
+  if (!pool.length) return null;
+  const n = w.hinter === 1 ? pool.length : w.hinter === 2 ? Math.ceil(pool.length / 2) : Math.min(3, pool.length);
+  return pool[Math.floor(Math.random() * n)].c;
+}
+
+function myGuessCard() {
+  const w = G.w;
+  if (!w.mine.length) return '';
+  return '<div class="card"><h2>내가 낸 답</h2><div class="clues">' + w.mine.map(m => '<span class="clue">' + esc(m.g) + '<small>' + m.round + '회차</small></span>').join('') + '</div></div>';
+}
+
+async function aiRound() {
+  G.ans = null;
+  updateScore();
+  const w = G.w, c = aiPickClue();
+  if (!c) return aiEnd(false);
+  const t = scores[w.secret], name = PLAYERS[w.hinter].name;
+  const lows = Object.keys(t).filter(x => { const p = avg(t[x]); return p < TH && p >= 50 && !w.used.has(x) && !x.includes(w.secret) && !w.secret.includes(x); }).sort(() => Math.random() - 0.5);
+  const cap = w.hinter === 3 ? 4 : w.hinter === 2 ? 7 : 11;
+  const nLow = Math.min(lows.length, MAX_TRY, Math.max(w.hinter === 3 ? 0 : 1, Math.floor(Math.random() * (cap + 1))));
+  const failed = nLow >= MAX_TRY;
+  const seq = failed ? lows.slice(0, MAX_TRY) : lows.slice(0, nLow).concat([c]);
+  $('view').innerHTML = stage(MAX_TRY, '<div class="actt">' + iga(name) + ' 힌트를 찾는 중</div><div class="dim" id="think">단어를 고르는 중…</div>');
+  const shownTries = [];
+  for (let n = 0; n < seq.length; n++) {
+    await sleep(n ? 2800 : 1200);
+    if (!G || G.w !== w) return;
+    const sc = scoreOf(w.secret, seq[n]);
+    const row = { w: seq[n], p: sc.p, parts: null, plain: true, round: w.round };
+    w.used.add(seq[n]);
+    w.log.push(row);
+    $('left').textContent = (n + 1) + '번째 시도';
+    shownTries.push(row);
+    $('tries').innerHTML = gridHtml(shownTries, MAX_TRY, true);
+    $('think').textContent = row.p >= TH ? '95%를 넘겼습니다!' : (n === seq.length - 1 ? '10번 안에 95%를 넘기지 못했습니다. AI가 95% 이상인 단어를 대신 고릅니다…' : '아직 95%에 못 미칩니다. 다음 단어를 고르는 중…');
+  }
+  if (failed) {
+    await sleep(2200);
+    const sc0 = scoreOf(w.secret, c);
+    w.used.add(c);
+    w.log.push({ w: c, p: sc0.p, parts: null, plain: true, auto: true, round: w.round });
+  }
+  await sleep(1500);
+  const sc = scoreOf(w.secret, c);
+  w.clues.push({ w: c, p: sc.p, auto: failed });
+  $('view').innerHTML = stage(0, '<div class="actt">비밀 단어는 무엇일까요?<small>' + (failed ? '10번 안에 못 넘겨 AI가 「' + esc(c) + '」' + jo(c, '을', '를') + ' 대신 공개했습니다' : seq.length + '번째 시도에 「' + esc(c) + '」 ' + fmt(sc.p)) + '</small></div>' +
+    '<div class="row"><input id="in" placeholder="비밀 단어라고 생각하는 명사" autocomplete="off" maxlength="12"><button id="go">답 내기</button></div>' +
+    '<div class="msg" id="msg"></div><div id="after"></div>' +
+    '');
+  const submit = () => {
+    const v = $('in').value.trim().replace(/\s+/g, '');
+    $('msg').textContent = '';
+    if (!v) return;
+    if (!/^[가-힣]+$/.test(v)) { $('msg').textContent = '한글 명사만 입력할 수 있습니다.'; return; }
+    if (w.used.has(v)) { $('msg').textContent = '출제자가 힌트로 넣어 본 단어는 답이 될 수 없습니다.'; return; }
+    if (w.mine.some(m => m.g === v) || w.elim.has(v)) { $('msg').textContent = '이미 틀린 답입니다.'; return; }
+    aiGuessPhase(v);
+  };
+  $('go').onclick = submit;
+  $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
+  $('in').focus();
+}
+
+async function aiGuessPhase(v) {
+  const w = G.w;
+  $('in').disabled = true;
+  $('go').disabled = true;
+  w.mine.push({ g: v, round: w.round });
+  const rank = ranking();
+  const list = [{ who: 0, g: v, right: v === w.secret }].concat([1, 2, 3].filter(n => n !== w.hinter).map(who => Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret))));
+  await showGuesses(list);
+  const winners = list.filter(x => x.right);
+  if (!winners.length) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
+  list.forEach(x => { if (!x.right && x.g) w.elim.add(x.g); });
+  winners.forEach(x => { G.pts[x.who] += G.round; });
+  const solved = winners.length > 0;
+  if (!solved) G.pts[w.hinter] += G.round;
+  w.results[w.round - 1] = solved ? 'caught' : 'safe';
+  const last = solved || w.round >= ROUNDS;
+  if (last) { w.ended = true; $('secretword').textContent = w.secret; }
+  $('pips').innerHTML = pips();
+  updateScore();
+  const iWon = winners.some(x => x.who === 0);
+  const verdict = solved
+    ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:' + (iWon ? 'var(--ok)' : 'var(--hot)') + '">' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>'
+    : (last ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div>' : '') + '<div class="verdict" style="color:var(--warm)">' + (last ? '끝까지 아무도 못 맞혔습니다' : '정답은… 이 중에 없습니다') + ' · ' + PLAYERS[w.hinter].name + ' +' + G.round + '점</div>';
+  $('after').innerHTML = verdict + '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button><div style="height:6px"></div>';
+  $('next').onclick = () => { if (last) nextTurn(); else { w.round++; aiRound(); } };
+  autoNext(last ? (solved ? 7 : 9) : 5);
+}
+
+function aiEnd() {
+  const w = G.w;
+  w.ended = true;
+  $('view').innerHTML = header() + '<div class="card"><h2>더 낼 힌트가 없습니다</h2><div style="margin-top:10px"><button id="next">' + nextLabel() + '</button></div></div>';
+  $('next').onclick = nextTurn;
+}
+
+function finish() {
+  const best = +(localStorage.getItem('hint95_best') || 0), my = G.pts[0];
+  const isBest = my > best;
+  if (isBest) localStorage.setItem('hint95_best', my);
+  const rows = PLAYERS.map((p, n) => ({ n, name: p.name, face: p.face, pts: G.pts[n] })).sort((a, b) => b.pts - a.pts);
+  const top = rows[0].pts, win = my === top;
+  $('view').innerHTML = '<div class="card"><h2>최종 결과</h2><div class="verdict" style="color:' + (win ? 'var(--ok)' : 'var(--warm)') + '">' + (win ? (rows.filter(r => r.pts === top).length > 1 ? '공동 1등입니다' : '1등입니다') : rows[0].name + '의 승리') + '</div>' +
+    '<table><tr><th>순위</th><th>점수</th></tr>' + rows.map((r, i) => '<tr><td class="' + (r.n === 0 ? 'me' : '') + '">' + (i + 1) + '. ' + r.face + ' ' + r.name + '</td><td>' + r.pts + '</td></tr>').join('') + '</table>' +
+    '<div class="dim" style="margin-top:10px">' + (isBest ? '내 최고 기록을 새로 썼습니다.' : '내 최고 기록은 ' + best + '점입니다.') + '</div><div style="margin-top:16px"><button id="again">다시 하기</button></div></div>';
+  G = null;
+  updateScore();
+  $('again').onclick = title;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.repeat) return;
+  const inp = $('in');
+  if (inp && !inp.disabled) return;
+  const b = $('next') || $('start') || $('again');
+  if (b) { e.preventDefault(); b.click(); }
+});
+
+load().catch(e => { $('view').innerHTML = '<div class="card">데이터를 불러오지 못했습니다. 로컬 서버 주소로 열어 주세요.</div>'; console.error(e); });
+</script>
+</body>
+</html>
