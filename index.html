@@ -191,12 +191,6 @@
 </main>
 <script>
 const TH = 95, MAX_TRY = 10, ROUNDS = 3, GAME_ROUNDS = 2, PACK = 5, D = 300, POOL = 5000;
-const DETS = [
-  { name: '김초보', desc: '떠오르는 대로 찍습니다', wt: [2, 2, 2, 2, 1, 1, 1, 1], face: '🙂' },
-  { name: '박눈치', desc: '그럴듯한 답 쪽으로 기웁니다', wt: [4, 3, 2, 1, 1, 1], face: '🧐' },
-  { name: '명탐정 홍', desc: '가장 뻔한 답을 놓치지 않습니다', wt: [6, 3, 2, 1], face: '🕵️' }
-];
-const PLAYERS = [{ name: '나', desc: '', face: '😎' }].concat(DETS);
 let scores = {}, guess = {}, syn = {}, words = [], ix = new Map(), vecs = null, norms = null;
 let G = null;
 const $ = id => document.getElementById(id);
@@ -314,142 +308,6 @@ function over95(secret, used) {
   return Object.keys(t).filter(c => avg(t[c]) >= TH && !used.has(c) && !c.includes(secret) && !secret.includes(c));
 }
 
-function updateScore() {
-  const best = +(localStorage.getItem('hint95_best') || 0);
-  $('scorebar').innerHTML = G ? '<b>' + G.round + '</b> / ' + GAME_ROUNDS + ' 라운드 · 한 번에 <b>' + G.round + '</b>점' : '내 최고 기록 ' + best + '점';
-  const bd = $('board');
-  if (!G) { bd.classList.add('hide'); return; }
-  bd.classList.remove('hide');
-  const top = Math.max.apply(null, G.pts), shown = G.shown || [0, 0, 0, 0];
-  let gained = false;
-  bd.innerHTML = PLAYERS.map((p, n) => {
-    const at = G.order.indexOf(n) + 1, cur = G.cur === n && !G.over;
-    const badge = cur ? '출제 중' : (at < G.turn || G.over ? '출제 끝' : at + '번째 출제');
-    const diff = G.pts[n] - shown[n], an = G.ans && G.ans[n];
-    if (diff > 0) gained = true;
-    return '<div class="pl' + (n === 0 ? ' me' : '') + (an && an.st === 'right' ? ' win' : '') + (diff > 0 ? ' gain' : '') + (cur ? ' cur' : '') + (top > 0 && G.pts[n] === top ? ' lead' : '') + '"><div class="f">' + p.face + '</div><div class="n">' + p.name + '</div><div class="s">' + G.pts[n] + '</div><div class="b">' + badge + '</div>' + (G.ans ? '<div class="a ' + (an ? an.st : 'wait') + '">' + (an ? (an.st === 'right' ? '✓ ' : an.st === 'wrong' ? '✕ ' : '') + esc(an.g) : (cur ? '출제자' : '')) + '</div>' : '') + (diff > 0 ? '<span class="plus">+' + diff + '점</span>' : '') + '</div>';
-  }).join('');
-  G.shown = G.pts.slice();
-  if (gained) setTimeout(() => sfx('gain'), 450);
-}
-
-function title() {
-  G = null;
-  updateScore();
-  $('view').innerHTML = '<div class="card"><h2 style="font-size:20px">들키지 않고 95%를 넘겨라</h2>' +
-    '<div class="steps">' +
-    '<div class="step"><div class="num">1</div><b>숨긴다</b><span>출제자가 비밀 단어를 정합니다</span></div>' +
-    '<div class="step"><div class="num">2</div><b>95%를 찾는다</b><span>비밀 단어와 95% 이상 이어지는 힌트를 찾으면 그 단어만 공개됩니다</span></div>' +
-    '<div class="step"><div class="num">3</div><b>맞힌다</b><span>맞히면 점수를 얻고, 아무도 못 맞히면 출제자가 얻습니다</span></div>' +
-    '</div>' +
-    '<div class="tip">반대말도, 늘 같이 쓰는 말도 높게 나옵니다. <b>95%는 넘되 뻔하지 않게!</b></div>' +
-    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">시작</button><button class="ghost" id="prac">연습 한 판 (1분)</button>' + (localStorage.getItem('hint95_practiced') ? '' : '<span class="dim">처음이라면 연습부터 해 보세요</span>') + '</div>' +
-    '<details><summary>자세한 규칙</summary><ul class="rules">' +
-    '<li>모두가 한 번씩 출제하면 1라운드입니다. ' + GAME_ROUNDS + '라운드를 합니다.</li>' +
-    '<li>연관도는 AI가 의미 · 문맥 · 관계 세 관점으로 매긴 점수의 평균입니다.</li>' +
-    '<li>힌트 시도는 회차마다 ' + MAX_TRY + '번. 못 넘기면 AI가 95% 이상인 단어를 대신 골라 공개합니다.</li>' +
-    '<li>한 번의 출제에서 맞힐 기회는 3회차까지입니다. 아무도 못 맞히면 출제자가 점수를 얻고 다음 회차로 갑니다.</li>' +
-    '<li>점수는 라운드 숫자만큼입니다. 1라운드는 1점, 2라운드는 2점(회차와 상관없음).</li>' +
-    '<li>시작할 때 순번을 뽑고, 순번대로 단어 ' + PACK + '개가 든 봉투를 고릅니다. 그중 라운드마다 쓸 단어를 정합니다. 2라운드는 순번을 새로 뽑습니다.</li>' +
-    '<li>비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.</li>' +
-    '</ul></details></div>';
-  $('start').onclick = setup;
-  $('prac').onclick = practice;
-}
-
-function practice() {
-  G = { pts: [0, 0, 0, 0], played: [], turn: 1, round: 1, order: [0, 1, 2, 3], cur: 0, env: [], choice: [], record: null, practice: true };
-  updateScore();
-  startWord('여름', 0);
-}
-
-function orderLine() {
-  return '<div class="orderline">' + G.order.map((n, i) => '<span>' + (i + 1) + '. ' + PLAYERS[n].face + ' ' + PLAYERS[n].name + '</span>').join('') + '</div>';
-}
-
-async function setup() {
-  const order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
-  G = { pts: [0, 0, 0, 0], played: [], turn: 0, round: 1, order, cur: -1, env: [], choice: [], record: [] };
-  updateScore();
-  const pool = freshWords(PACK * 4).sort(() => Math.random() - 0.5).slice(0, PACK * 4);
-  const packs = [0, 1, 2, 3].map(i => pool.slice(i * PACK, i * PACK + PACK));
-  const taken = [null, null, null, null];
-  let waiting = null;
-  const draw = msg => {
-    $('view').innerHTML = '<div class="card"><h2>순번을 뽑았습니다</h2>' + orderLine() +
-      '<div class="dim" style="margin-top:14px">' + msg + '</div>' +
-      '<div class="envs">' + taken.map((t, i) => t === null
-        ? '<button class="env' + (waiting ? ' open' : '') + '" data-i="' + i + '"' + (waiting ? '' : ' disabled') + '><span class="ic">✉️</span>봉투 ' + (i + 1) + '</button>'
-        : '<div class="env gone' + (t === 0 ? ' mine' : '') + '"><span class="ic">' + PLAYERS[t].face + '</span>' + PLAYERS[t].name + '</div>').join('') + '</div></div>';
-    if (waiting) $('view').querySelectorAll('.env.open').forEach(b => b.onclick = () => { const f = waiting; waiting = null; f(+b.dataset.i); });
-  };
-  for (const who of order) {
-    let i;
-    if (who === 0) {
-      i = await new Promise(res => { waiting = res; draw('내 차례입니다. 봉투를 하나 고르세요. 봉투마다 단어 ' + PACK + '개가 들어 있습니다.'); });
-    } else {
-      draw(iga(PLAYERS[who].name) + ' 봉투를 고르는 중…');
-      await sleep(1000);
-      const free = taken.map((t, k) => t === null ? k : -1).filter(k => k >= 0);
-      i = free[Math.floor(Math.random() * free.length)];
-    }
-    if (!G) return;
-    taken[i] = who;
-    G.env[who] = packs[i];
-    if (who !== 0) G.choice[who] = packs[i].slice().sort(() => Math.random() - 0.5).slice(0, GAME_ROUNDS);
-  }
-  draw('모두 봉투를 뽑았습니다.');
-  await sleep(600);
-  chooseWords();
-}
-
-function chooseWords() {
-  const mine = G.env[0], sel = [];
-  const draw = () => {
-    $('view').innerHTML = '<div class="card"><h2>내 봉투 · 라운드마다 쓸 단어를 고르세요</h2>' +
-      '<div class="dim">먼저 누른 단어가 1라운드(1점씩), 다음에 누른 단어가 2라운드(2점씩)의 비밀 단어가 됩니다. 다시 누르면 취소됩니다.</div>' +
-      '<div class="wordpick">' + mine.map(w => { const k = sel.indexOf(w); return '<button data-w="' + w + '" class="' + (k >= 0 ? 'r' + (k + 1) : '') + '">' + w + '<small>' + (k >= 0 ? (k + 1) + '라운드' : '') + '</small></button>'; }).join('') + '</div>' +
-      '<div style="margin-top:16px"><button id="start"' + (sel.length < GAME_ROUNDS ? ' disabled' : '') + '>게임 시작</button></div>' +
-      '<div class="dim" style="margin-top:14px">1라운드 순번</div>' + orderLine() + '</div>';
-    $('view').querySelectorAll('.wordpick button').forEach(b => b.onclick = () => {
-      const k = sel.indexOf(b.dataset.w);
-      if (k >= 0) sel.splice(k, 1); else if (sel.length < GAME_ROUNDS) sel.push(b.dataset.w);
-      draw();
-    });
-    $('start').onclick = () => { G.choice[0] = sel.slice(); nextTurn(); };
-  };
-  draw();
-}
-
-async function newOrder() {
-  G.order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
-  G.cur = -1;
-  G.w = null;
-  G.ans = null;
-  updateScore();
-  $('view').innerHTML = '<div class="card"><h2>' + G.round + '라운드 순번을 새로 뽑았습니다</h2>' + orderLine() +
-    '<div class="dim" style="margin-top:12px">이번 라운드는 맞히거나 버틸 때마다 ' + G.round + '점입니다. 곧 시작합니다…</div></div>';
-  await sleep(3200);
-  if (G) nextTurn();
-}
-
-function nextTurn() {
-  updateScore();
-  if (G.turn >= G.order.length) {
-    if (G.round >= GAME_ROUNDS) { G.over = true; return finish(); }
-    G.round++;
-    G.turn = 0;
-    return newOrder();
-  }
-  const h = G.order[G.turn];
-  G.turn++;
-  G.cur = h;
-  G.w = null;
-  G.ans = null;
-  updateScore();
-  startWord(G.choice[h][G.round - 1], h);
-}
-
 function freshWords(need) {
   let seen = [];
   try { seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); } catch (e) {}
@@ -458,20 +316,6 @@ function freshWords(need) {
   if (fresh.length >= (need || 3)) return fresh;
   localStorage.setItem('hint95_seen', JSON.stringify(G.played));
   return all;
-}
-
-function pick() {
-  const rest = freshWords().sort(() => Math.random() - 0.5).slice(0, 3);
-  $('view').innerHTML = '<div class="card"><h2>' + G.round + '라운드 · 😎 내 출제 차례</h2><div class="dim">비밀 단어를 고르세요. 95%를 넘는 말이 많으면서도 탐정이 헷갈릴 만한 단어가 유리합니다.</div><div class="picks">' +
-    rest.map(s => '<button data-s="' + s + '">' + s + '</button>').join('') + '</div></div>';
-  $('view').querySelectorAll('.picks button').forEach(b => b.onclick = () => startWord(b.dataset.s, 0));
-}
-
-function startWord(s, hinter) {
-  G.played.push(s);
-  if (!G.practice) { try { const seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); seen.push(s); localStorage.setItem('hint95_seen', JSON.stringify(seen)); } catch (e) {} }
-  G.w = { secret: s, hinter, round: 1, clues: [], used: new Set(), elim: new Set(), earned: 0, results: [], tries: [], log: [], mine: [], hist: [], ended: false };
-  if (hinter === 0) round(); else aiRound();
 }
 
 function pips() {
@@ -483,17 +327,6 @@ function pips() {
     h += '<span class="pip ' + cls + '">' + r + '회차</span>';
   }
   return h;
-}
-
-function header() {
-  const w = G.w, show = w.hinter === 0 || w.ended;
-  return '<div class="card"><div class="secret"><div><div class="dim">출제자 ' + PLAYERS[w.hinter].face + ' ' + PLAYERS[w.hinter].name + ' · 비밀 단어</div><div class="word" id="secretword">' + (show ? w.secret : '？？？') + '</div></div><div class="pips" id="pips">' + pips() + '</div></div>' +
-    (w.clues.length ? '<div class="dim" style="margin-top:10px">공개된 단어</div><div class="clues">' + w.clues.map(c => '<span class="clue">' + esc(c.w) + '<small>' + fmt(c.p) + '</small></span>').join('') + '</div>' : '') + '</div>';
-}
-
-function tryHtml(t, hit) {
-  return '<div class="try' + (hit ? ' hit' : '') + '"><span class="w">' + esc(t.w) + '</span><span class="p" style="color:' + color(t.p) + '">' + fmt(t.p) + '</span>' +
-    '<span class="parts">' + (t.parts ? '<span>의미 <i>' + t.parts[0] + '</i></span><span>문맥 <i>' + t.parts[1] + '</i></span><span>관계 <i>' + t.parts[2] + '</i></span>' : (t.plain ? '' : '<span>채점표에 없는 단어라 어림값입니다</span>')) + (t.auto ? '<span style="color:var(--warm)">AI가 대신 고름</span>' : '') + '</span></div>';
 }
 
 function tileHtml(t, fresh) {
@@ -510,80 +343,6 @@ function histHtml() {
   const w = G.w;
   if (!w.hist.length) return '';
   return '<div class="hist">' + w.hist.map(h => '<div class="hrow"><b>' + h.round + '회차 틀린 답</b>' + h.list.map(x => '<span>' + PLAYERS[x.who].face + ' ' + esc(x.g || '모르겠다') + '</span>').join('') + '</div>').join('') + '</div>';
-}
-
-function stage(slots, action) {
-  const w = G.w, show = w.hinter === 0 || w.ended;
-  let board = '';
-  for (let r = 1; r <= w.round; r++) {
-    const rs = w.log.filter(t => t.round === r), cur = r === w.round;
-    if (!rs.length && !cur) continue;
-    board += '<div class="rlabel"><b>' + r + '회차</b>' + (cur ? '<span id="left"></span>' : '') + '</div><div class="grid"' + (cur ? ' id="tries"' : '') + '>' + gridHtml(rs, cur ? slots : 0, false) + '</div>';
-  }
-  return '<div class="card stage"><div class="secret"><div><div class="dim">출제자 ' + PLAYERS[w.hinter].face + ' ' + PLAYERS[w.hinter].name + ' · 비밀 단어</div><div class="word" id="secretword">' + (show ? w.secret : '？？？') + '</div></div><div class="pips" id="pips">' + pips() + '</div></div>' +
-    board + histHtml() + '<div class="act">' + action + '</div></div>';
-}
-
-function logCard(upTo) {
-  const w = G.w, rows = w.log.filter(t => t.round <= upTo);
-  if (!rows.length) return '';
-  let h = '<div class="card"><h2>' + (w.hinter === 0 ? '내가' : iga(PLAYERS[w.hinter].name)) + ' 넣어 본 단어 <span class="dim">· ' + rows.length + '개</span></h2>';
-  for (let r = 1; r <= upTo; r++) {
-    const rs = rows.filter(t => t.round === r);
-    if (!rs.length) continue;
-    h += '<div class="dim" style="margin-top:8px">' + r + '회차</div><div class="grid">' + gridHtml(rs, 0, false) + '</div>';
-  }
-  return h + '</div>';
-}
-
-function round() {
-  G.ans = null;
-  updateScore();
-  const w = G.w;
-  w.tries = [];
-  const coach = G.practice ? '<div class="coach" id="coach"><b>연습 1 / 2 · 내가 출제자입니다.</b> 비밀 단어는 「' + w.secret + '」. 이 단어와 이어지는 명사를 넣어 보세요. 95%를 넘는 단어를 찾는 것이 목표입니다. 직접 쳐도 되고, 아래 단어를 왼쪽부터 눌러 봐도 됩니다.<div class="chips"><span data-w="자동차">자동차</span><span data-w="땀">땀</span><span data-w="겨울">겨울</span></div></div>' : '';
-  $('view').innerHTML = stage(MAX_TRY, coach + '<div class="actt">힌트 넣기<small>95% 이상이 나오면 그 단어가 공개됩니다</small></div>' +
-    '<div class="row"><input id="in" placeholder="명사를 입력하세요" autocomplete="off" maxlength="12"><button id="go">채점</button></div>' +
-    '<div class="msg" id="msg"></div><div class="dim" style="font-size:12.5px">블록 아래 작은 숫자는 의미 · 문맥 · 관계 점수입니다.</div>');
-  const left = () => { $('left').textContent = '남은 시도 ' + (MAX_TRY - w.tries.length); };
-  left();
-  const submit = () => {
-    const v = $('in').value.trim().replace(/\s+/g, '');
-    $('msg').textContent = '';
-    if (!v) return;
-    if (!/^[가-힣]+$/.test(v)) { $('msg').textContent = '한글 명사만 입력할 수 있습니다.'; return; }
-    if (v === w.secret || v.includes(w.secret) || w.secret.includes(v)) { $('msg').textContent = '비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.'; return; }
-    if (w.used.has(v)) { $('msg').textContent = '이미 써 본 단어입니다.'; return; }
-    const sc = scoreOf(w.secret, v);
-    if (!sc) { $('msg').textContent = '채점할 수 없는 단어입니다. 다른 명사를 넣어 보세요. (시도는 줄지 않습니다)'; return; }
-    w.used.add(v);
-    const t = { w: v, p: sc.p, parts: sc.parts };
-    w.tries.push(t);
-    w.log.push({ w: t.w, p: t.p, parts: t.parts, round: w.round });
-    $('in').value = '';
-    const hit = t.p >= TH;
-    $('tries').innerHTML = gridHtml(w.tries, MAX_TRY, true);
-    sfx(hit ? 'hit' : 'tick');
-    left();
-    if (G.practice && !hit && $('coach')) $('coach').firstChild.nextSibling.textContent = ' 「' + t.w + '」' + jo(t.w, '은', '는') + ' ' + fmt(t.p) + '. ' + (t.p >= 85 ? '아깝습니다. 조금만 더 가까운 단어를 찾아보세요.' : t.p >= 50 ? '이어지긴 하지만 멀어요. 「여름」 하면 바로 떠오르는 말을 넣어 보세요.' : '거의 무관한 단어는 이렇게 낮게 나옵니다.') + ' 뜻이 반대인 말도 높게 나옵니다.';
-    if (hit) return reveal(t, true);
-    if (w.tries.length >= MAX_TRY) return failRound();
-    $('in').focus();
-  };
-  $('go').onclick = submit;
-  $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
-  if ($('coach')) $('coach').querySelectorAll('.chips span').forEach(c => c.onclick = () => { $('in').value = c.dataset.w; submit(); });
-  $('in').focus();
-}
-
-function failRound() {
-  const w = G.w, pool = over95(w.secret, w.used);
-  if (!pool.length) { w.results[w.round - 1] = 'caught'; return review(); }
-  const c = pool[Math.floor(Math.random() * pool.length)];
-  w.used.add(c);
-  const sc = scoreOf(w.secret, c);
-  w.log.push({ w: c, p: sc.p, parts: sc.parts, round: w.round, auto: true });
-  reveal({ w: c, p: sc.p }, false);
 }
 
 function ranking() {
@@ -641,45 +400,6 @@ async function showGuesses(list) {
   updateScore();
 }
 
-async function reveal(t, passed) {
-  const w = G.w;
-  $('in').disabled = true;
-  $('go').disabled = true;
-  w.clues.push({ w: t.w, p: t.p, auto: !passed });
-  const rank = ranking();
-  const list = [1, 2, 3].map(who => Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret)));
-  await sleep(500);
-  $('view').innerHTML = stage(0, '<div class="actt">탐정들의 추리<small>' + (passed ? '「' + esc(t.w) + '」' + jo(t.w, '이', '가') + ' 공개됐습니다' : MAX_TRY + '번 안에 못 넘겨 AI가 「' + esc(t.w) + '」' + jo(t.w, '을', '를') + ' 대신 공개했습니다') + '</small></div>' +
-    '<div id="after"></div>');
-  await showGuesses(list);
-  const winners = list.filter(x => x.right);
-  if (!winners.length) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
-  list.forEach(x => { if (!x.right && x.g) w.elim.add(x.g); });
-  winners.forEach(x => { G.pts[x.who] += G.round; });
-  const caught = winners.length > 0, gain = caught ? 0 : G.round;
-  w.earned += gain;
-  G.pts[0] += gain;
-  w.results[w.round - 1] = caught ? 'caught' : 'safe';
-  $('pips').innerHTML = pips();
-  updateScore();
-  const last = caught || w.round >= ROUNDS;
-  if (last && G.record) G.record.push({ round: G.round, hinter: 0, secret: w.secret, winners: winners.map(x => x.who), at: w.round });
-  const verdict = caught ? '<div class="verdict" style="color:var(--hot)">정답은 「' + w.secret + '」 · 들켰습니다 · ' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>' + sameNote(w.secret, winners)
-    : '<div class="verdict" style="color:var(--ok)">아무도 못 맞혔습니다 · 나 +' + gain + '점</div>';
-  $('after').innerHTML = verdict + (last ? '' : '<div class="dim" style="margin-bottom:10px">다음 회차에는 새로운 95% 단어가 필요합니다. 탐정들은 공개된 단어를 모두 겹쳐 보고, 틀린 답은 지웁니다.</div>') +
-    '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button>' + (last ? summaryHtml() : '') + '<div style="height:6px"></div>';
-  if (G.practice) {
-    const d = danger(w.secret, t.w);
-    localStorage.setItem('hint95_practiced', '1');
-    $('after').innerHTML = verdict + '<div class="coach" style="margin-top:10px"><b>연습 2 / 2 · 이렇게 됩니다.</b> 탐정들은 「' + esc(t.w) + '」만 보고 비밀 단어를 맞히려 합니다. 이 단서를 본 탐정은 「' + w.secret + '」을 <b>' + d.t + '</b>했습니다. 뻔한 단서일수록 들키고, 아무도 못 맞히면 출제자가 점수를 얻습니다.<br><br>실전에서는 탐정들도 돌아가며 출제하고, 그때는 내가 맞히는 쪽이 됩니다. <b>95%는 넘되 뻔하지 않은 단어</b>를 찾아보세요.</div><div style="margin-top:12px;display:flex;gap:10px"><button id="next">진짜 게임 시작</button><button class="ghost" id="again">연습 다시</button></div>';
-    $('next').onclick = setup;
-    $('again').onclick = practice;
-    return;
-  }
-  $('next').onclick = () => { if (last) nextTurn(); else { w.round++; round(); } };
-  autoNext(last ? 9 : 5);
-}
-
 function sameNote(secret, winners) {
   const alt = Array.from(new Set(winners.map(x => x.g).filter(g => g && g !== secret)));
   return alt.length ? '<div class="dim" style="margin:-4px 0 10px">' + alt.map(g => '「' + esc(g) + '」').join(', ') + jo(alt[alt.length - 1], '은', '는') + ' 「' + secret + '」' + jo(secret, '과', '와') + ' 같은 말이라 정답으로 인정됩니다.</div>' : '';
@@ -724,33 +444,294 @@ function danger(secret, c) {
   return { t: (r + 1) + '순위로 의심', c: 'd2', r: r };
 }
 
+// ───────── 플레이어 구성 ─────────
+// style: 탐정이 출제할 때 단서를 고르는 성향 [1순위로 의심받는 단서, 2~3순위, 4~6순위, 7순위 밖·후보에 없음] (tools/balance.py 로 맞춤)
+const AI = {
+  cho: { name: '김초보', face: '🙂', desc: '떠오르는 대로 찍습니다', wt: [2, 2, 2, 2, 1, 1, 1, 1], style: [1, 1, 1, 0.6], cap: 11, minLow: 1 },
+  nun: { name: '박눈치', face: '🧐', desc: '그럴듯한 답 쪽으로 기웁니다', wt: [4, 3, 2, 1, 1, 1], style: [0.3, 1, 1, 0.3], cap: 7, minLow: 1 },
+  hong: { name: '명탐정 홍', face: '🕵️', desc: '가장 뻔한 답을 놓치지 않습니다', wt: [6, 3, 2, 1], style: [0.1, 0.8, 1, 0.2], cap: 4, minLow: 0 }
+};
+const FACES = ['😎', '🤠', '🥳', '🤓'];
+function soloPlayers() { return [{ name: '나', face: '😎', desc: '', human: true }, AI.cho, AI.nun, AI.hong]; }
+function multiPlayers(names) {
+  const hs = names.map((n, i) => ({ name: n, face: FACES[i], desc: '', human: true }));
+  return hs.concat([AI.nun, AI.hong, AI.cho].slice(0, 4 - hs.length));
+}
+let PLAYERS = soloPlayers();
+const humans = () => PLAYERS.map((p, i) => (p.human ? i : -1)).filter(i => i >= 0);
+const isMulti = () => humans().length > 1;
+
+function updateScore() {
+  const best = +(localStorage.getItem('hint95_best') || 0);
+  $('scorebar').innerHTML = G ? '<b>' + G.round + '</b> / ' + GAME_ROUNDS + ' 라운드 · 한 번에 <b>' + G.round + '</b>점' : '내 최고 기록 ' + best + '점';
+  const bd = $('board');
+  if (!G) { bd.classList.add('hide'); return; }
+  bd.classList.remove('hide');
+  const top = Math.max.apply(null, G.pts), shown = G.shown || [0, 0, 0, 0];
+  let gained = false;
+  bd.innerHTML = PLAYERS.map((p, n) => {
+    const at = G.order.indexOf(n) + 1, cur = G.cur === n && !G.over;
+    const badge = cur ? '출제 중' : (at < G.turn || G.over ? '출제 끝' : at + '번째 출제');
+    const diff = G.pts[n] - shown[n], an = G.ans && G.ans[n];
+    if (diff > 0) gained = true;
+    return '<div class="pl' + (p.human ? ' me' : '') + (an && an.st === 'right' ? ' win' : '') + (diff > 0 ? ' gain' : '') + (cur ? ' cur' : '') + (top > 0 && G.pts[n] === top ? ' lead' : '') + '"><div class="f">' + p.face + '</div><div class="n">' + esc(p.name) + '</div><div class="s">' + G.pts[n] + '</div><div class="b">' + badge + '</div>' + (G.ans ? '<div class="a ' + (an ? an.st : 'wait') + '">' + (an ? (an.st === 'right' ? '✓ ' : an.st === 'wrong' ? '✕ ' : '') + esc(an.g) : (cur ? '출제자' : '')) + '</div>' : '') + (diff > 0 ? '<span class="plus">+' + diff + '점</span>' : '') + '</div>';
+  }).join('');
+  G.shown = G.pts.slice();
+  if (gained) setTimeout(() => sfx('gain'), 450);
+}
+
+// ───────── 첫 화면 ─────────
+function title() {
+  G = null;
+  PLAYERS = soloPlayers();
+  updateScore();
+  $('view').innerHTML = '<div class="card"><h2 style="font-size:20px">들키지 않고 95%를 넘겨라</h2>' +
+    '<div class="steps">' +
+    '<div class="step"><div class="num">1</div><b>숨긴다</b><span>출제자가 비밀 단어를 정합니다</span></div>' +
+    '<div class="step"><div class="num">2</div><b>95%를 찾는다</b><span>비밀 단어와 95% 이상 이어지는 힌트를 찾으면 그 단어만 공개됩니다</span></div>' +
+    '<div class="step"><div class="num">3</div><b>맞힌다</b><span>맞히면 점수를 얻고, 아무도 못 맞히면 출제자가 얻습니다</span></div>' +
+    '</div>' +
+    '<div class="tip">반대말도, 늘 같이 쓰는 말도 높게 나옵니다. <b>95%는 넘되 뻔하지 않게!</b></div>' +
+    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">혼자 하기</button><button id="multi" style="background:var(--warm)">여럿이 하기</button><button class="ghost" id="prac">연습 한 판 (1분)</button></div>' +
+    (localStorage.getItem('hint95_practiced') ? '' : '<div class="dim" style="margin-top:8px">처음이라면 연습부터 해 보세요</div>') +
+    '<details><summary>자세한 규칙</summary><ul class="rules">' +
+    '<li>모두가 한 번씩 출제하면 1라운드입니다. ' + GAME_ROUNDS + '라운드를 합니다.</li>' +
+    '<li>연관도는 AI가 의미 · 문맥 · 관계 세 관점으로 매긴 점수의 평균입니다.</li>' +
+    '<li>힌트 시도는 회차마다 ' + MAX_TRY + '번. 못 넘기면 AI가 95% 이상인 단어를 대신 골라 공개합니다.</li>' +
+    '<li>한 번의 출제에서 맞힐 기회는 3회차까지입니다. 아무도 못 맞히면 출제자가 점수를 얻고 다음 회차로 갑니다.</li>' +
+    '<li>점수는 라운드 숫자만큼입니다. 1라운드는 1점, 2라운드는 2점(회차와 상관없음).</li>' +
+    '<li>시작할 때 순번을 뽑고, 순번대로 단어 ' + PACK + '개가 든 봉투를 고릅니다. 그중 라운드마다 쓸 단어를 정합니다. 2라운드는 순번을 새로 뽑습니다.</li>' +
+    '<li>비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다. 비밀 단어와 같은 말(달걀–계란)은 정답으로 인정됩니다.</li>' +
+    '<li>여럿이 하기는 한 기기를 돌려 가며 합니다. 2~4명이 할 수 있고, 남는 자리는 탐정이 채웁니다.</li>' +
+    '</ul></details></div>';
+  $('start').onclick = () => { PLAYERS = soloPlayers(); setup(); };
+  $('multi').onclick = multiSetup;
+  $('prac').onclick = practice;
+}
+
+function multiSetup() {
+  let n = 2;
+  const names = ['', '', '', ''];
+  const draw = () => {
+    $('view').innerHTML = '<div class="card"><h2>여럿이 하기</h2>' +
+      '<div class="dim">기기 하나를 돌려 가며 합니다. 출제자가 힌트를 찾을 때와 각자 답을 적을 때는 다른 사람이 화면을 보지 않습니다. 남는 자리는 탐정이 채웁니다.</div>' +
+      '<div class="actt" style="margin-top:16px">몇 명이 하나요?</div>' +
+      '<div class="row">' + [2, 3, 4].map(k => '<button class="' + (k === n ? '' : 'ghost') + '" data-n="' + k + '">' + k + '명</button>').join('') + '</div>' +
+      '<div class="actt" style="margin-top:16px">이름<small>비워 두면 1번, 2번…으로 부릅니다</small></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">' + [0, 1, 2, 3].slice(0, n).map(i => '<input class="nm" data-i="' + i + '" maxlength="6" placeholder="' + FACES[i] + ' ' + (i + 1) + '번" value="' + esc(names[i]) + '" style="width:100%">').join('') + '</div>' +
+      '<div style="margin-top:18px;display:flex;gap:10px"><button id="start">시작</button><button class="ghost" id="again">뒤로</button></div></div>';
+    $('view').querySelectorAll('button[data-n]').forEach(b => b.onclick = () => { keep(); n = +b.dataset.n; draw(); });
+    $('start').onclick = () => { keep(); PLAYERS = multiPlayers(names.slice(0, n).map((x, i) => x || (i + 1) + '번')); setup(); };
+    $('again').onclick = title;
+  };
+  const keep = () => $('view').querySelectorAll('.nm').forEach(el => { names[+el.dataset.i] = el.value.trim().slice(0, 6); });
+  draw();
+}
+
+// 여럿이 할 때: 기기를 넘겨받은 사람이 눌러야 다음 화면이 열린다. 혼자 할 때는 바로 넘어간다.
+function gate(who, msg, cb) {
+  if (!isMulti()) return cb();
+  const p = PLAYERS[who];
+  $('view').innerHTML = '<div class="card" style="text-align:center;padding:34px 18px"><div style="font-size:54px;line-height:1">' + p.face + '</div>' +
+    '<h2 style="font-size:22px;margin-top:10px">' + esc(p.name) + '님 차례입니다</h2>' +
+    '<div class="dim">' + msg + '<br>다른 사람은 화면을 보지 마세요.</div>' +
+    '<div style="margin-top:18px"><button id="next">' + esc(p.name) + '입니다, 열기</button></div></div>';
+  window.scrollTo(0, 0);
+  $('next').onclick = cb;
+}
+
+function practice() {
+  PLAYERS = soloPlayers();
+  G = { pts: [0, 0, 0, 0], played: [], turn: 1, round: 1, order: [0, 1, 2, 3], cur: 0, env: [], choice: [], record: null, practice: true };
+  updateScore();
+  startWord('여름', 0);
+}
+
+// ───────── 순번·봉투 ─────────
+function orderLine() {
+  return '<div class="orderline">' + G.order.map((n, i) => '<span>' + (i + 1) + '. ' + PLAYERS[n].face + ' ' + esc(PLAYERS[n].name) + '</span>').join('') + '</div>';
+}
+
+async function setup() {
+  const order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+  const game = G = { pts: [0, 0, 0, 0], played: [], turn: 0, round: 1, order, cur: -1, env: [], choice: [], record: [] };
+  updateScore();
+  const pool = freshWords(PACK * 4).sort(() => Math.random() - 0.5).slice(0, PACK * 4);
+  const packs = [0, 1, 2, 3].map(i => pool.slice(i * PACK, i * PACK + PACK));
+  const taken = [null, null, null, null];
+  let waiting = null;
+  const draw = msg => {
+    $('view').innerHTML = '<div class="card"><h2>순번을 뽑았습니다</h2>' + orderLine() +
+      '<div class="dim" style="margin-top:14px">' + msg + '</div>' +
+      '<div class="envs">' + taken.map((t, i) => t === null
+        ? '<button class="env' + (waiting ? ' open' : '') + '" data-i="' + i + '"' + (waiting ? '' : ' disabled') + '><span class="ic">✉️</span>봉투 ' + (i + 1) + '</button>'
+        : '<div class="env gone' + (PLAYERS[t].human ? ' mine' : '') + '"><span class="ic">' + PLAYERS[t].face + '</span>' + esc(PLAYERS[t].name) + '</div>').join('') + '</div></div>';
+    if (waiting) $('view').querySelectorAll('.env.open').forEach(b => b.onclick = () => { const f = waiting; waiting = null; f(+b.dataset.i); });
+  };
+  for (const who of order) {
+    if (PLAYERS[who].human) {
+      await new Promise(res => gate(who, '봉투를 고르고, 라운드마다 쓸 단어를 정합니다.', res));
+      const i = await new Promise(res => { waiting = res; draw((isMulti() ? esc(PLAYERS[who].name) + '님, ' : '내 차례입니다. ') + '봉투를 하나 고르세요. 봉투마다 단어 ' + PACK + '개가 들어 있습니다.'); });
+      if (G !== game) return;
+      taken[i] = who;
+      G.env[who] = packs[i];
+      await new Promise(res => chooseWords(who, res));
+    } else {
+      draw(iga(PLAYERS[who].name) + ' 봉투를 고르는 중…');
+      await sleep(1000);
+      if (G !== game) return;
+      const free = taken.map((t, k) => (t === null ? k : -1)).filter(k => k >= 0);
+      const i = free[Math.floor(Math.random() * free.length)];
+      taken[i] = who;
+      G.env[who] = packs[i];
+      G.choice[who] = packs[i].slice().sort(() => Math.random() - 0.5).slice(0, GAME_ROUNDS);
+    }
+    if (G !== game) return;
+  }
+  draw('모두 봉투를 뽑았습니다. 곧 시작합니다…');
+  await sleep(1200);
+  if (G === game) nextTurn();
+}
+
+function chooseWords(who, done) {
+  const mine = G.env[who], sel = [];
+  const draw = () => {
+    $('view').innerHTML = '<div class="card"><h2>' + (isMulti() ? esc(PLAYERS[who].name) + '님의 봉투' : '내 봉투') + ' · 라운드마다 쓸 단어를 고르세요</h2>' +
+      '<div class="dim">먼저 누른 단어가 1라운드(1점씩), 다음에 누른 단어가 2라운드(2점씩)의 비밀 단어가 됩니다. 다시 누르면 취소됩니다.</div>' +
+      '<div class="wordpick">' + mine.map(w => { const k = sel.indexOf(w); return '<button data-w="' + w + '" class="' + (k >= 0 ? 'r' + (k + 1) : '') + '">' + w + '<small>' + (k >= 0 ? (k + 1) + '라운드' : '') + '</small></button>'; }).join('') + '</div>' +
+      '<div style="margin-top:16px"><button id="start"' + (sel.length < GAME_ROUNDS ? ' disabled' : '') + '>정했어요</button></div>' +
+      '<div class="dim" style="margin-top:14px">1라운드 순번</div>' + orderLine() + '</div>';
+    $('view').querySelectorAll('.wordpick button').forEach(b => b.onclick = () => {
+      const k = sel.indexOf(b.dataset.w);
+      if (k >= 0) sel.splice(k, 1); else if (sel.length < GAME_ROUNDS) sel.push(b.dataset.w);
+      draw();
+    });
+    $('start').onclick = () => { G.choice[who] = sel.slice(); done(); };
+  };
+  draw();
+}
+
+async function newOrder() {
+  const game = G;
+  G.order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+  G.cur = -1;
+  G.w = null;
+  G.ans = null;
+  updateScore();
+  $('view').innerHTML = '<div class="card"><h2>' + G.round + '라운드 순번을 새로 뽑았습니다</h2>' + orderLine() +
+    '<div class="dim" style="margin-top:12px">이번 라운드는 맞히거나 버틸 때마다 ' + G.round + '점입니다. 곧 시작합니다…</div></div>';
+  await sleep(3200);
+  if (G === game) nextTurn();
+}
+
+function nextTurn() {
+  updateScore();
+  if (G.turn >= G.order.length) {
+    if (G.round >= GAME_ROUNDS) { G.over = true; return finish(); }
+    G.round++;
+    G.turn = 0;
+    return newOrder();
+  }
+  const h = G.order[G.turn];
+  G.turn++;
+  G.cur = h;
+  G.w = null;
+  G.ans = null;
+  updateScore();
+  startWord(G.choice[h][G.round - 1], h);
+}
+
 function nextLabel() { return G.turn < G.order.length ? '다음 차례' : (G.round >= GAME_ROUNDS ? '최종 결과 보기' : (G.round + 1) + '라운드 순번 뽑기'); }
 
-function summaryHtml() {
-  const w = G.w, total = over95(w.secret, new Set()).length;
-  return '<div class="dim" style="margin-top:12px">「' + w.secret + '」 출제로 ' + w.earned + '점. 이 단어에는 95%를 넘는 말이 ' + total + '개 숨어 있었습니다.</div>' +
-    '<table><tr><th>공개된 단어</th><th>연관도</th><th>탐정의 의심</th></tr>' + w.clues.map(c => { const d = danger(w.secret, c.w); return '<tr><td>' + esc(c.w) + (c.auto ? ' <span class="dim">(AI가 고름)</span>' : '') + '</td><td>' + c.p.toFixed(1) + '</td><td><span class="tag ' + d.c + '">' + d.t + '</span></td></tr>'; }).join('') + '</table>';
+// ───────── 출제 한 번 ─────────
+function startWord(s, hinter) {
+  G.played.push(s);
+  if (!G.practice) { try { const seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); seen.push(s); localStorage.setItem('hint95_seen', JSON.stringify(seen)); } catch (e) {} }
+  G.w = { secret: s, hinter, round: 1, clues: [], used: new Set(), elim: new Set(), earned: 0, results: [], tries: [], log: [], hist: [], ended: false, hidden: false };
+  if (PLAYERS[hinter].human) gate(hinter, '비밀 단어를 확인하고 힌트를 찾습니다.', hintRound); else aiRound();
 }
 
-function review() {
-  const w = G.w, total = over95(w.secret, new Set()).length;
-  const caught = w.results.includes('caught');
-  $('view').innerHTML = header() + '<div class="card"><h2>「' + w.secret + '」 출제로 ' + w.earned + '점</h2>' +
-    '<div style="margin:4px 0 14px"><button id="next">' + nextLabel() + '</button></div>' +
-    '<div class="dim">' + (caught ? w.results.length + '회차에서 들켰습니다.' : '세 회차를 모두 버텼습니다.') + ' 이 단어에는 95%를 넘는 말이 ' + total + '개 숨어 있었습니다.</div>' +
-    (w.clues.length ? '<table><tr><th>공개된 단어</th><th>연관도</th><th>탐정의 의심</th></tr>' + w.clues.map(c => { const d = danger(w.secret, c.w); return '<tr><td>' + esc(c.w) + (c.auto ? ' <span class="dim">(AI가 고름)</span>' : '') + '</td><td>' + c.p.toFixed(1) + '</td><td><span class="tag ' + d.c + '">' + d.t + '</span></td></tr>'; }).join('') + '</table>' : '') +
-    '</div>' + logCard(ROUNDS);
-  $('next').onclick = nextTurn;
-  window.scrollTo(0, 0);
+// 한 장짜리 출제 화면. 비밀 단어는 출제자만 보는 동안(hidden=false 인 사람 출제)과 끝난 뒤에만 보인다.
+function stage(slots, action) {
+  const w = G.w, mine = PLAYERS[w.hinter].human;
+  const show = w.ended || (mine && (!w.hidden || !isMulti()));
+  const veil = isMulti() && mine && w.hidden && !w.ended;
+  let board = '';
+  for (let r = 1; r <= w.round; r++) {
+    let rs = w.log.filter(t => t.round === r);
+    const cur = r === w.round;
+    if (!rs.length && !cur) continue;
+    if (veil) rs = rs.map(t => Object.assign({}, t, { parts: null, plain: true }));
+    board += '<div class="rlabel"><b>' + r + '회차</b>' + (cur ? '<span id="left"></span>' : '') + '</div><div class="grid"' + (cur ? ' id="tries"' : '') + '>' + gridHtml(rs, cur ? slots : 0, false) + '</div>';
+  }
+  return '<div class="card stage"><div class="secret"><div><div class="dim">출제자 ' + PLAYERS[w.hinter].face + ' ' + esc(PLAYERS[w.hinter].name) + ' · 비밀 단어</div><div class="word" id="secretword">' + (show ? w.secret : '？？？') + '</div></div><div class="pips" id="pips">' + pips() + '</div></div>' +
+    board + histHtml() + '<div class="act">' + action + '</div></div>';
 }
 
-// 탐정이 출제할 때 단서를 고르는 성향: [1순위로 의심받는 단서, 2~3순위, 4~6순위, 7순위 밖·후보에 없음] 가중치 (tools/balance.py 로 맞춤)
-const HINT_STYLE = { 1: [1, 1, 1, 0.6], 2: [0.3, 1, 1, 0.3], 3: [0.1, 0.8, 1, 0.2] };
+// 사람이 출제: 힌트를 넣어 95% 단어를 찾는다.
+function hintRound() {
+  G.ans = null;
+  updateScore();
+  const w = G.w;
+  w.hidden = false;
+  w.tries = [];
+  const coach = G.practice ? '<div class="coach" id="coach"><b>연습 1 / 2 · 내가 출제자입니다.</b> 비밀 단어는 「' + w.secret + '」. 이 단어와 이어지는 명사를 넣어 보세요. 95%를 넘는 단어를 찾는 것이 목표입니다. 직접 쳐도 되고, 아래 단어를 왼쪽부터 눌러 봐도 됩니다.<div class="chips"><span data-w="자동차">자동차</span><span data-w="땀">땀</span><span data-w="겨울">겨울</span></div></div>' : '';
+  $('view').innerHTML = stage(MAX_TRY, coach + '<div class="actt">힌트 넣기<small>95% 이상이 나오면 그 단어가 공개됩니다</small></div>' +
+    '<div class="row"><input id="in" placeholder="명사를 입력하세요" autocomplete="off" maxlength="12"><button id="go">채점</button></div>' +
+    '<div class="msg" id="msg"></div><div class="dim" style="font-size:12.5px">블록 아래 작은 숫자는 의미 · 문맥 · 관계 점수입니다.</div>');
+  const left = () => { $('left').textContent = '남은 시도 ' + (MAX_TRY - w.tries.length); };
+  left();
+  const submit = () => {
+    const v = $('in').value.trim().replace(/\s+/g, '');
+    $('msg').textContent = '';
+    if (!v) return;
+    if (!/^[가-힣]+$/.test(v)) { $('msg').textContent = '한글 명사만 입력할 수 있습니다.'; return; }
+    if (v === w.secret || v.includes(w.secret) || w.secret.includes(v)) { $('msg').textContent = '비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.'; return; }
+    if (w.used.has(v)) { $('msg').textContent = '이미 써 본 단어입니다.'; return; }
+    const sc = scoreOf(w.secret, v);
+    w.used.add(v);
+    const t = { w: v, p: sc.p, parts: sc.parts };
+    w.tries.push(t);
+    w.log.push({ w: t.w, p: t.p, parts: t.parts, round: w.round });
+    $('in').value = '';
+    const hit = t.p >= TH;
+    $('tries').innerHTML = gridHtml(w.tries, MAX_TRY, true);
+    sfx(hit ? 'hit' : 'tick');
+    left();
+    if (G.practice && !hit && $('coach')) $('coach').firstChild.nextSibling.textContent = ' 「' + t.w + '」' + jo(t.w, '은', '는') + ' ' + fmt(t.p) + '. ' + (t.p >= 85 ? '아깝습니다. 조금만 더 가까운 단어를 찾아보세요.' : t.p >= 50 ? '이어지긴 하지만 멀어요. 「여름」 하면 바로 떠오르는 말을 넣어 보세요.' : '거의 무관한 단어는 이렇게 낮게 나옵니다.') + ' 뜻이 반대인 말도 높게 나옵니다.';
+    if (hit) { lock(); return setTimeout(() => clueOut(t, true), 600); }
+    if (w.tries.length >= MAX_TRY) { lock(); return setTimeout(failRound, 600); }
+    $('in').focus();
+  };
+  const lock = () => { $('in').disabled = true; $('go').disabled = true; };
+  $('go').onclick = submit;
+  $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
+  if ($('coach')) $('coach').querySelectorAll('.chips span').forEach(c => c.onclick = () => { if ($('in').disabled) return; $('in').value = c.dataset.w; submit(); });
+  $('in').focus();
+}
+
+// 10번 안에 95%를 못 넘기면 AI가 95% 이상인 단어 하나를 대신 공개한다.
+function failRound() {
+  const w = G.w, pool = over95(w.secret, w.used);
+  if (!pool.length) return noClue();
+  const c = pool[Math.floor(Math.random() * pool.length)];
+  w.used.add(c);
+  const sc = scoreOf(w.secret, c);
+  w.log.push({ w: c, p: sc.p, parts: sc.parts, round: w.round, auto: true });
+  clueOut({ w: c, p: sc.p }, false);
+}
+
+function clueOut(t, passed) {
+  const w = G.w;
+  w.hidden = true;
+  w.clues.push({ w: t.w, p: t.p, auto: !passed });
+  guessPhase(passed ? '「' + esc(t.w) + '」' + jo(t.w, '이', '가') + ' 공개됐습니다' : MAX_TRY + '번 안에 못 넘겨 AI가 「' + esc(t.w) + '」' + jo(t.w, '을', '를') + ' 대신 공개했습니다');
+}
 
 function aiPickClue() {
   const w = G.w, pool = over95(w.secret, w.used);
   if (!pool.length) return null;
-  const style = HINT_STYLE[w.hinter];
+  const style = PLAYERS[w.hinter].style;
   const wt = pool.map(c => { const r = danger(w.secret, c).r; return style[r === 0 ? 0 : r <= 2 ? 1 : r <= 5 ? 2 : 3]; });
   let sum = 0;
   for (const x of wt) sum += x;
@@ -759,21 +740,16 @@ function aiPickClue() {
   return pool[i];
 }
 
-function myGuessCard() {
-  const w = G.w;
-  if (!w.mine.length) return '';
-  return '<div class="card"><h2>내가 낸 답</h2><div class="clues">' + w.mine.map(m => '<span class="clue">' + esc(m.g) + '<small>' + m.round + '회차</small></span>').join('') + '</div></div>';
-}
-
+// 탐정이 출제: 낮은 %의 시도를 보여 준 뒤 95% 단어를 공개한다.
 async function aiRound() {
   G.ans = null;
   updateScore();
-  const w = G.w, c = aiPickClue();
-  if (!c) return aiEnd(false);
-  const t = scores[w.secret], name = PLAYERS[w.hinter].name;
+  const w = G.w, c = aiPickClue(), me = PLAYERS[w.hinter];
+  if (!c) return noClue();
+  w.hidden = true;
+  const t = scores[w.secret], name = me.name;
   const lows = Object.keys(t).filter(x => { const p = avg(t[x]); return p < TH && p >= 50 && !w.used.has(x) && !x.includes(w.secret) && !w.secret.includes(x); }).sort(() => Math.random() - 0.5);
-  const cap = w.hinter === 3 ? 4 : w.hinter === 2 ? 7 : 11;
-  const nLow = Math.min(lows.length, MAX_TRY, Math.max(w.hinter === 3 ? 0 : 1, Math.floor(Math.random() * (cap + 1))));
+  const nLow = Math.min(lows.length, MAX_TRY, Math.max(me.minLow, Math.floor(Math.random() * (me.cap + 1))));
   const failed = nLow >= MAX_TRY;
   const seq = failed ? lows.slice(0, MAX_TRY) : lows.slice(0, nLow).concat([c]);
   $('view').innerHTML = stage(MAX_TRY, '<div class="actt">' + iga(name) + ' 힌트를 찾는 중</div><div class="dim" id="think">단어를 고르는 중…</div>');
@@ -791,65 +767,123 @@ async function aiRound() {
     $('tries').innerHTML = gridHtml(shownTries, MAX_TRY, true);
     $('think').textContent = row.p >= TH ? '95%를 넘겼습니다!' : (n === seq.length - 1 ? '10번 안에 95%를 넘기지 못했습니다. AI가 95% 이상인 단어를 대신 고릅니다…' : '아직 95%에 못 미칩니다. 다음 단어를 고르는 중…');
   }
+  const sc = scoreOf(w.secret, c);
   if (failed) {
     await sleep(2200);
-    const sc0 = scoreOf(w.secret, c);
+    if (!G || G.w !== w) return;
     w.used.add(c);
-    w.log.push({ w: c, p: sc0.p, parts: null, plain: true, auto: true, round: w.round });
+    w.log.push({ w: c, p: sc.p, parts: null, plain: true, auto: true, round: w.round });
   }
   await sleep(1500);
-  const sc = scoreOf(w.secret, c);
+  if (!G || G.w !== w) return;
   w.clues.push({ w: c, p: sc.p, auto: failed });
-  $('view').innerHTML = stage(0, '<div class="actt">비밀 단어는 무엇일까요?<small>' + (failed ? '10번 안에 못 넘겨 AI가 「' + esc(c) + '」' + jo(c, '을', '를') + ' 대신 공개했습니다' : seq.length + '번째 시도에 「' + esc(c) + '」 ' + fmt(sc.p)) + '</small></div>' +
+  guessPhase(failed ? '10번 안에 못 넘겨 AI가 「' + esc(c) + '」' + jo(c, '을', '를') + ' 대신 공개했습니다' : seq.length + '번째 시도에 「' + esc(c) + '」 ' + fmt(sc.p));
+}
+
+// ───────── 답 모으기와 판정 ─────────
+function askGuess(who, note, done) {
+  const w = G.w;
+  $('view').innerHTML = stage(0, '<div class="actt">' + (isMulti() ? esc(PLAYERS[who].name) + '님, ' : '') + '비밀 단어는 무엇일까요?<small>' + note + '</small></div>' +
     '<div class="row"><input id="in" placeholder="비밀 단어라고 생각하는 명사" autocomplete="off" maxlength="12"><button id="go">답 내기</button></div>' +
-    '<div class="msg" id="msg"></div><div id="after"></div>' +
-    '');
+    '<div class="msg" id="msg"></div><div id="after"></div>');
   const submit = () => {
     const v = $('in').value.trim().replace(/\s+/g, '');
     $('msg').textContent = '';
     if (!v) return;
     if (!/^[가-힣]+$/.test(v)) { $('msg').textContent = '한글 명사만 입력할 수 있습니다.'; return; }
     if (w.used.has(v)) { $('msg').textContent = '출제자가 힌트로 넣어 본 단어는 답이 될 수 없습니다.'; return; }
-    if (w.mine.some(m => m.g === v) || w.elim.has(v)) { $('msg').textContent = '이미 틀린 답입니다.'; return; }
-    aiGuessPhase(v);
+    if (w.elim.has(v)) { $('msg').textContent = '앞 회차에 이미 틀린 답입니다.'; return; }
+    $('in').disabled = true;
+    $('go').disabled = true;
+    done(v);
   };
   $('go').onclick = submit;
   $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
   $('in').focus();
 }
 
-async function aiGuessPhase(v) {
-  const w = G.w;
-  $('in').disabled = true;
-  $('go').disabled = true;
-  w.mine.push({ g: v, round: w.round });
-  const rank = ranking();
-  const list = [{ who: 0, g: v, right: isAnswer(w.secret, v) }].concat([1, 2, 3].filter(n => n !== w.hinter).map(who => Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret))));
-  await showGuesses(list);
-  const winners = list.filter(x => x.right);
-  if (!winners.length) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
-  list.forEach(x => { if (!x.right && x.g) w.elim.add(x.g); });
-  winners.forEach(x => { G.pts[x.who] += G.round; });
-  const solved = winners.length > 0;
-  if (!solved) G.pts[w.hinter] += G.round;
-  w.results[w.round - 1] = solved ? 'caught' : 'safe';
-  const last = solved || w.round >= ROUNDS;
-  if (last) { w.ended = true; $('secretword').textContent = w.secret; if (G.record) G.record.push({ round: G.round, hinter: w.hinter, secret: w.secret, winners: winners.map(x => x.who), at: w.round }); }
-  $('pips').innerHTML = pips();
+async function guessPhase(note) {
+  const w = G.w, game = G;
+  G.ans = null;
   updateScore();
-  const iWon = winners.some(x => x.who === 0);
-  const verdict = solved
-    ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:' + (iWon ? 'var(--ok)' : 'var(--hot)') + '">' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>' + sameNote(w.secret, winners)
-    : (last ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div>' : '') + '<div class="verdict" style="color:var(--warm)">' + (last ? '끝까지 아무도 못 맞혔습니다' : '정답은… 이 중에 없습니다') + ' · ' + PLAYERS[w.hinter].name + ' +' + G.round + '점</div>';
-  $('after').innerHTML = verdict + '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button><div style="height:6px"></div>';
-  if (last) popAnswer(w.secret, solved ? winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점' : '끝까지 아무도 못 맞혔습니다', solved ? (iWon ? 'var(--ok)' : 'var(--hot)') : 'var(--ink)');
-  $('next').onclick = () => { const p = document.querySelector('.pop'); if (p) p.remove(); if (last) nextTurn(); else { w.round++; aiRound(); } };
-  autoNext(last ? (solved ? 7 : 9) : 5);
+  const hs = humans().filter(n => n !== w.hinter), given = {};
+  for (let k = 0; k < hs.length; k++) {
+    const who = hs[k];
+    await new Promise(res => gate(who, '공개된 단어를 보고 비밀 단어를 맞힙니다.', res));
+    given[who] = await new Promise(res => askGuess(who, note, res));
+    if (G !== game || G.w !== w) return;
+    if (isMulti() && k < hs.length - 1) $('view').innerHTML = '';
+  }
+  if (!hs.length) $('view').innerHTML = stage(0, '<div class="actt">탐정들의 추리<small>' + note + '</small></div><div id="after"></div>');
+  else if (isMulti()) $('view').innerHTML = stage(0, '<div class="actt">모두 답을 냈습니다<small>' + note + '</small></div><div id="after"></div>');
+  const rank = ranking();
+  const list = [0, 1, 2, 3].filter(n => n !== w.hinter).map(who => PLAYERS[who].human
+    ? { who, g: given[who], right: isAnswer(w.secret, given[who]) }
+    : Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret)));
+  await showGuesses(list);
+  if (G !== game || G.w !== w) return;
+  judge(list);
 }
 
-function aiEnd() {
+function summaryHtml() {
+  const w = G.w, total = over95(w.secret, new Set()).length;
+  return '<div class="dim" style="margin-top:12px">「' + w.secret + '」 출제로 ' + w.earned + '점. 이 단어에는 95%를 넘는 말이 ' + total + '개 숨어 있었습니다.</div>' +
+    '<table><tr><th>공개된 단어</th><th>연관도</th><th>탐정의 의심</th></tr>' + w.clues.map(c => { const d = danger(w.secret, c.w); return '<tr><td>' + esc(c.w) + (c.auto ? ' <span class="dim">(AI가 고름)</span>' : '') + '</td><td>' + c.p.toFixed(1) + '</td><td><span class="tag ' + d.c + '">' + d.t + '</span></td></tr>'; }).join('') + '</table>';
+}
+
+function judge(list) {
+  const w = G.w, R = G.round, h = w.hinter, hname = esc(PLAYERS[h].name);
+  const winners = list.filter(x => x.right), solved = winners.length > 0;
+  if (!solved) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
+  list.forEach(x => { if (!x.right && x.g) w.elim.add(x.g); });
+  winners.forEach(x => { G.pts[x.who] += R; });
+  if (!solved) { G.pts[h] += R; w.earned += R; }
+  w.results[w.round - 1] = solved ? 'caught' : 'safe';
+  const last = solved || w.round >= ROUNDS;
+  const soloMine = !isMulti() && PLAYERS[h].human;
+  if (last) {
+    w.ended = true;
+    $('secretword').textContent = w.secret;
+    if (G.record) G.record.push({ round: R, hinter: h, secret: w.secret, winners: winners.map(x => x.who), at: w.round });
+  }
+  $('pips').innerHTML = pips();
+  updateScore();
+  const names = winners.map(x => esc(PLAYERS[x.who].name)).join(', ');
+  const humanWon = winners.some(x => PLAYERS[x.who].human);
+  const box = '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div>';
+  let verdict;
+  if (solved) {
+    verdict = (soloMine ? '' : box) + '<div class="verdict" style="color:' + (humanWon ? 'var(--ok)' : 'var(--hot)') + '">' + (soloMine ? '정답은 「' + w.secret + '」 · 들켰습니다 · ' : '') + names + ' +' + R + '점</div>' + sameNote(w.secret, winners);
+  } else {
+    verdict = (last && !soloMine ? box : '') + '<div class="verdict" style="color:' + (soloMine ? 'var(--ok)' : 'var(--warm)') + '">' + (last ? '끝까지 아무도 못 맞혔습니다' : (soloMine ? '아무도 못 맞혔습니다' : '정답은… 이 중에 없습니다')) + ' · ' + hname + ' +' + R + '점</div>';
+  }
+  if (G.practice) {
+    const c = w.clues[w.clues.length - 1], d = danger(w.secret, c.w);
+    localStorage.setItem('hint95_practiced', '1');
+    $('after').innerHTML = verdict + '<div class="coach" style="margin-top:10px"><b>연습 2 / 2 · 이렇게 됩니다.</b> 탐정들은 「' + esc(c.w) + '」만 보고 비밀 단어를 맞히려 합니다. 이 단서를 본 탐정은 「' + w.secret + '」을 <b>' + d.t + '</b>했습니다. 뻔한 단서일수록 들키고, 아무도 못 맞히면 출제자가 점수를 얻습니다.<br><br>실전에서는 탐정들도 돌아가며 출제하고, 그때는 내가 맞히는 쪽이 됩니다. <b>95%는 넘되 뻔하지 않은 단어</b>를 찾아보세요.</div><div style="margin-top:12px;display:flex;gap:10px"><button id="next">진짜 게임 시작</button><button class="ghost" id="again">연습 다시</button></div>';
+    $('next').onclick = () => { PLAYERS = soloPlayers(); setup(); };
+    $('again').onclick = practice;
+    return;
+  }
+  $('after').innerHTML = verdict +
+    (!last && PLAYERS[h].human ? '<div class="dim" style="margin-bottom:10px">다음 회차에는 새로운 95% 단어가 필요합니다. 탐정들은 공개된 단어를 모두 겹쳐 보고, 틀린 답은 지웁니다.</div>' : '') +
+    '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button>' + (last && soloMine ? summaryHtml() : '') + '<div style="height:6px"></div>';
+  if (last && !soloMine) popAnswer(w.secret, solved ? names + ' +' + R + '점' : '끝까지 아무도 못 맞혔습니다', solved ? (humanWon ? 'var(--ok)' : 'var(--hot)') : 'var(--ink)');
+  $('next').onclick = () => {
+    const p = document.querySelector('.pop');
+    if (p) p.remove();
+    if (last) return nextTurn();
+    w.round++;
+    if (PLAYERS[h].human) gate(h, '새 힌트를 찾습니다.', hintRound); else aiRound();
+  };
+  autoNext(last ? (soloMine || !solved ? 9 : 7) : 5);
+}
+
+// 낼 수 있는 95% 단어가 바닥난 드문 경우
+function noClue() {
   const w = G.w;
   w.ended = true;
+  w.hidden = true;
   if (G.record) G.record.push({ round: G.round, hinter: w.hinter, secret: w.secret, winners: [], at: w.round });
   $('view').innerHTML = stage(0, '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:var(--warm)">더 낼 힌트가 없어 여기서 끝납니다</div><button id="next">' + nextLabel() + '</button>');
   popAnswer(w.secret, '더 낼 힌트가 없어 여기서 끝납니다', 'var(--ink)');
@@ -858,18 +892,25 @@ function aiEnd() {
 }
 
 function finish() {
+  const solo = !isMulti();
   const best = +(localStorage.getItem('hint95_best') || 0), my = G.pts[0];
-  const isBest = my > best;
+  const isBest = solo && my > best;
   if (isBest) localStorage.setItem('hint95_best', my);
-  const rows = PLAYERS.map((p, n) => ({ n, name: p.name, face: p.face, pts: G.pts[n] })).sort((a, b) => b.pts - a.pts);
-  const top = rows[0].pts, win = my === top;
-  $('view').innerHTML = '<div class="card"><h2>최종 결과</h2><div class="verdict" style="color:' + (win ? 'var(--ok)' : 'var(--warm)') + '">' + (win ? (rows.filter(r => r.pts === top).length > 1 ? '공동 1등입니다' : '1등입니다') : rows[0].name + '의 승리') + '</div>' +
-    '<table><tr><th>순위</th><th>점수</th></tr>' + rows.map((r, i) => '<tr><td class="' + (r.n === 0 ? 'me' : '') + '">' + (i + 1) + '. ' + r.face + ' ' + r.name + '</td><td>' + r.pts + '</td></tr>').join('') + '</table>' +
+  const rows = PLAYERS.map((p, n) => ({ n, name: esc(p.name), face: p.face, human: p.human, pts: G.pts[n] })).sort((a, b) => b.pts - a.pts);
+  const top = rows[0].pts, firsts = rows.filter(r => r.pts === top);
+  const humanTop = firsts.some(r => r.human);
+  const head = solo ? (my === top ? (firsts.length > 1 ? '공동 1등입니다' : '1등입니다') : rows[0].name + '의 승리')
+    : firsts.map(r => r.name).join(', ') + (firsts.length > 1 ? ' 공동 우승' : ' 우승');
+  $('view').innerHTML = '<div class="card"><h2>최종 결과</h2><div class="verdict" style="color:' + (humanTop ? 'var(--ok)' : 'var(--warm)') + '">' + head + '</div>' +
+    '<table><tr><th>순위</th><th>점수</th></tr>' + rows.map((r, i) => '<tr><td class="' + (r.human ? 'me' : '') + '">' + (i + 1) + '. ' + r.face + ' ' + r.name + '</td><td>' + r.pts + '</td></tr>').join('') + '</table>' +
     '<div class="dim" style="margin-top:18px">이번 게임의 비밀 단어</div><table><tr><th>출제</th><th>비밀 단어</th><th>결과</th></tr>' +
-    (G.record || []).map(r => '<tr><td>' + r.round + '라운드 ' + PLAYERS[r.hinter].face + ' ' + PLAYERS[r.hinter].name + '</td><td style="font-weight:800;color:var(--warm)">' + r.secret + '</td><td>' + (r.winners.length ? r.at + '회차에 ' + r.winners.map(n => PLAYERS[n].name).join(', ') : '아무도 못 맞힘') + '</td></tr>').join('') + '</table>' +
-    '<div class="dim" style="margin-top:10px">' + (isBest ? '내 최고 기록을 새로 썼습니다.' : '내 최고 기록은 ' + best + '점입니다.') + '</div><div style="margin-top:16px"><button id="again">다시 하기</button></div></div>';
+    (G.record || []).map(r => '<tr><td>' + r.round + '라운드 ' + PLAYERS[r.hinter].face + ' ' + esc(PLAYERS[r.hinter].name) + '</td><td style="font-weight:800;color:var(--warm)">' + r.secret + '</td><td>' + (r.winners.length ? r.at + '회차에 ' + r.winners.map(n => esc(PLAYERS[n].name)).join(', ') : '아무도 못 맞힘') + '</td></tr>').join('') + '</table>' +
+    (solo ? '<div class="dim" style="margin-top:10px">' + (isBest ? '내 최고 기록을 새로 썼습니다.' : '내 최고 기록은 ' + best + '점입니다.') + '</div>' : '') +
+    '<div style="margin-top:16px"><button id="again">처음으로</button></div></div>';
+  const keepPlayers = PLAYERS;
   G = null;
   updateScore();
+  PLAYERS = keepPlayers;
   $('again').onclick = title;
 }
 
