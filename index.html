@@ -291,8 +291,21 @@ function scoreOf(secret, w) {
   const t = scores[secret][w];
   if (t) return { p: Math.round(avg(t) * 10) / 10, parts: t };
   if (ix.has(w) && ix.has(secret)) return { p: Math.round(roughScore(secret, w) * 10) / 10, parts: null };
-  return null;
+  // 사전에 없는 말: 안에 든 아는 단어(두 글자 이상, 긴 것부터)로 어림하고, 그것도 없으면 낮은 값을 준다.
+  for (let len = w.length - 1; len >= 2; len--) {
+    for (let i = 0; i + len <= w.length; i++) {
+      const part = w.substr(i, len);
+      if (part === secret || part.includes(secret) || secret.includes(part)) continue;
+      const pt = scores[secret][part];
+      const base = pt ? avg(pt) : (ix.has(part) && ix.has(secret) ? roughScore(secret, part) : null);
+      if (base !== null) return { p: Math.round(Math.min(89.9, base * 0.85) * 10) / 10, parts: null };
+    }
+  }
+  let h = 7;
+  for (const ch of secret + '|' + w) h = (h * 31 + ch.charCodeAt(0)) % 100003;
+  return { p: Math.round((1 + (h % 140) / 10) * 10) / 10, parts: null };
 }
+
 function over95(secret, used) {
   const t = scores[secret];
   return Object.keys(t).filter(c => avg(t[c]) >= TH && !used.has(c) && !c.includes(secret) && !secret.includes(c));
