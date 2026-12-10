@@ -197,12 +197,14 @@ const DETS = [
   { name: '명탐정 홍', desc: '가장 뻔한 답을 놓치지 않습니다', wt: [6, 3, 2, 1], face: '🕵️' }
 ];
 const PLAYERS = [{ name: '나', desc: '', face: '😎' }].concat(DETS);
-let scores = {}, guess = {}, words = [], ix = new Map(), vecs = null, norms = null;
+let scores = {}, guess = {}, syn = {}, words = [], ix = new Map(), vecs = null, norms = null;
 let G = null;
 const $ = id => document.getElementById(id);
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = p => p.toFixed(1) + '%';
 const color = p => p >= TH ? 'var(--hot)' : p >= 80 ? 'var(--warm)' : 'var(--cool)';
+// 비밀 단어와 같은 말(달걀=계란)도 정답으로 친다.
+const isAnswer = (secret, v) => v === secret || (syn[secret] || []).includes(v);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const avg = v => (v[0] + v[1] + v[2]) / 3;
 const jo = (s, a, b) => ((s.charCodeAt(s.length - 1) - 0xAC00) % 28 ? a : b);
@@ -244,6 +246,7 @@ function sndLabel() { $('snd').textContent = SND.on ? '🔊' : '🔇'; }
 
 async function load() {
   [scores, guess, words] = await Promise.all(['scores.json', 'guess.json', 'words.json'].map(f => fetch(f, { cache: 'no-store' }).then(r => r.json())));
+  syn = await fetch('synonyms.json', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
   words.forEach((w, i) => ix.set(w, i));
   vecs = new Int8Array(await fetch('vecs.bin').then(r => r.arrayBuffer()));
   norms = new Float32Array(words.length);
@@ -602,7 +605,7 @@ function samplePick(d, rank, secret) {
   for (let i = 0; i < n; i++) sum += d.wt[i];
   let r = Math.random() * sum, i = 0;
   while (i < n - 1 && r >= d.wt[i]) { r -= d.wt[i]; i++; }
-  return { g: rank[i], right: rank[i] === secret };
+  return { g: rank[i], right: isAnswer(secret, rank[i]) };
 }
 
 async function showGuesses(list) {
@@ -661,7 +664,7 @@ async function reveal(t, passed) {
   updateScore();
   const last = caught || w.round >= ROUNDS;
   if (last && G.record) G.record.push({ round: G.round, hinter: 0, secret: w.secret, winners: winners.map(x => x.who), at: w.round });
-  const verdict = caught ? '<div class="verdict" style="color:var(--hot)">정답은 「' + w.secret + '」 · 들켰습니다 · ' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>'
+  const verdict = caught ? '<div class="verdict" style="color:var(--hot)">정답은 「' + w.secret + '」 · 들켰습니다 · ' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>' + sameNote(w.secret, winners)
     : '<div class="verdict" style="color:var(--ok)">아무도 못 맞혔습니다 · 나 +' + gain + '점</div>';
   $('after').innerHTML = verdict + (last ? '' : '<div class="dim" style="margin-bottom:10px">다음 회차에는 새로운 95% 단어가 필요합니다. 탐정들은 공개된 단어를 모두 겹쳐 보고, 틀린 답은 지웁니다.</div>') +
     '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button>' + (last ? summaryHtml() : '') + '<div style="height:6px"></div>';
@@ -675,6 +678,11 @@ async function reveal(t, passed) {
   }
   $('next').onclick = () => { if (last) nextTurn(); else { w.round++; round(); } };
   autoNext(last ? 9 : 5);
+}
+
+function sameNote(secret, winners) {
+  const alt = Array.from(new Set(winners.map(x => x.g).filter(g => g && g !== secret)));
+  return alt.length ? '<div class="dim" style="margin:-4px 0 10px">' + alt.map(g => '「' + esc(g) + '」').join(', ') + jo(alt[alt.length - 1], '은', '는') + ' 「' + secret + '」' + jo(secret, '과', '와') + ' 같은 말이라 정답으로 인정됩니다.</div>' : '';
 }
 
 function popAnswer(word, sub, color) {
@@ -709,7 +717,7 @@ function autoNext(sec) {
 function danger(secret, c) {
   const list = guess[c];
   if (!list) return { t: '자료 없음', c: 'd1', r: 4 };
-  const r = list.indexOf(secret);
+  const r = list.findIndex(g => isAnswer(secret, g));
   if (r < 0) return { t: '후보에 없음', c: 'd2', r: 9 };
   if (r === 0) return { t: '1순위로 의심', c: 'd0', r: 0 };
   if (r < 3) return { t: (r + 1) + '순위로 의심', c: 'd1', r: r };
@@ -816,7 +824,7 @@ async function aiGuessPhase(v) {
   $('go').disabled = true;
   w.mine.push({ g: v, round: w.round });
   const rank = ranking();
-  const list = [{ who: 0, g: v, right: v === w.secret }].concat([1, 2, 3].filter(n => n !== w.hinter).map(who => Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret))));
+  const list = [{ who: 0, g: v, right: isAnswer(w.secret, v) }].concat([1, 2, 3].filter(n => n !== w.hinter).map(who => Object.assign({ who }, samplePick(PLAYERS[who], rank, w.secret))));
   await showGuesses(list);
   const winners = list.filter(x => x.right);
   if (!winners.length) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
@@ -831,7 +839,7 @@ async function aiGuessPhase(v) {
   updateScore();
   const iWon = winners.some(x => x.who === 0);
   const verdict = solved
-    ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:' + (iWon ? 'var(--ok)' : 'var(--hot)') + '">' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>'
+    ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div><div class="verdict" style="color:' + (iWon ? 'var(--ok)' : 'var(--hot)') + '">' + winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점</div>' + sameNote(w.secret, winners)
     : (last ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + w.secret + '</span></div>' : '') + '<div class="verdict" style="color:var(--warm)">' + (last ? '끝까지 아무도 못 맞혔습니다' : '정답은… 이 중에 없습니다') + ' · ' + PLAYERS[w.hinter].name + ' +' + G.round + '점</div>';
   $('after').innerHTML = verdict + '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button><div style="height:6px"></div>';
   if (last) popAnswer(w.secret, solved ? winners.map(x => PLAYERS[x.who].name).join(', ') + ' +' + G.round + '점' : '끝까지 아무도 못 맞혔습니다', solved ? (iWon ? 'var(--ok)' : 'var(--hot)') : 'var(--ink)');
