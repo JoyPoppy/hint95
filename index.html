@@ -458,6 +458,9 @@ function multiPlayers(names) {
   return hs.concat([AI.nun, AI.hong, AI.cho].slice(0, 4 - hs.length));
 }
 let PLAYERS = soloPlayers();
+// 아직 공개 전인 모드(여럿이·온라인)는 주소에 ?lab 을 붙인 기기에서만 보인다. 초대 주소(?room=)는 그대로 열린다.
+if (new URLSearchParams(location.search).has('lab')) { try { localStorage.setItem('hint95_lab', '1'); } catch (e) {} }
+const LAB = (() => { try { return localStorage.getItem('hint95_lab') === '1'; } catch (e) { return false; } })();
 const humans = () => PLAYERS.map((p, i) => (p.human ? i : -1)).filter(i => i >= 0);
 const isMulti = () => humans().length > 1;
 
@@ -493,7 +496,7 @@ function title() {
     '<div class="step"><div class="num">3</div><b>맞힌다</b><span>맞히면 점수를 얻고, 아무도 못 맞히면 출제자가 얻습니다</span></div>' +
     '</div>' +
     '<div class="tip">반대말도, 늘 같이 쓰는 말도 높게 나옵니다. <b>95%는 넘되 뻔하지 않게!</b></div>' +
-    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">혼자 하기</button><button id="multi" style="background:var(--warm)">여럿이 하기</button><button id="online" style="background:var(--ok)">온라인으로 하기</button><button class="ghost" id="prac">연습 한 판 (1분)</button></div>' +
+    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">' + (LAB ? '혼자 하기' : '시작') + '</button>' + (LAB ? '<button id="multi" style="background:var(--warm)">여럿이 하기</button><button id="online" style="background:var(--ok)">온라인으로 하기</button>' : '') + '<button class="ghost" id="prac">연습 한 판 (1분)</button></div>' +
     (localStorage.getItem('hint95_practiced') ? '' : '<div class="dim" style="margin-top:8px">처음이라면 연습부터 해 보세요</div>') +
     '<details><summary>자세한 규칙</summary><ul class="rules">' +
     '<li>모두가 한 번씩 출제하면 1라운드입니다. ' + GAME_ROUNDS + '라운드를 합니다.</li>' +
@@ -503,12 +506,11 @@ function title() {
     '<li>점수는 라운드 숫자만큼입니다. 1라운드는 1점, 2라운드는 2점(회차와 상관없음).</li>' +
     '<li>시작할 때 순번을 뽑고, 순번대로 단어 ' + PACK + '개가 든 봉투를 고릅니다. 그중 라운드마다 쓸 단어를 정합니다. 2라운드는 순번을 새로 뽑습니다.</li>' +
     '<li>비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다. 비밀 단어와 같은 말(달걀–계란)은 정답으로 인정됩니다.</li>' +
-    '<li>여럿이 하기는 한 기기를 돌려 가며 합니다. 2~4명이 할 수 있고, 남는 자리는 탐정이 채웁니다.</li>' +
-    '<li>온라인으로 하기는 각자 자기 폰으로 합니다. 한 사람이 방을 만들고 나머지는 방 코드로 들어옵니다. 방을 만든 사람이 화면을 닫으면 방이 끝납니다.</li>' +
+    (LAB ? '<li>여럿이 하기는 한 기기를 돌려 가며 합니다. 2~4명이 할 수 있고, 남는 자리는 탐정이 채웁니다.</li>' + '<li>온라인으로 하기는 각자 자기 폰으로 합니다. 한 사람이 방을 만들고 나머지는 방 코드로 들어옵니다. 방을 만든 사람이 화면을 닫으면 방이 끝납니다.</li>' : '') +
     '</ul></details></div>';
   $('start').onclick = () => { PLAYERS = soloPlayers(); setup(); };
-  $('multi').onclick = multiSetup;
-  $('online').onclick = () => onlineHome();
+  if ($('multi')) $('multi').onclick = multiSetup;
+  if ($('online')) $('online').onclick = () => onlineHome();
   $('prac').onclick = practice;
 }
 
