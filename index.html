@@ -253,7 +253,7 @@ async function load() {
   $('foot').textContent = '프로토타입 · 비밀 단어 ' + Object.keys(scores).length + '개 · 채점표 밖 단어는 어림값(최대 89.9%)으로 나옵니다';
   sndLabel();
   $('snd').onclick = () => { SND.on = !SND.on; localStorage.setItem('hint95_snd', SND.on ? '1' : '0'); sndLabel(); sfx('tick'); };
-  title();
+  if (new URLSearchParams(location.search).get('room')) onlineHome(); else title();
 }
 
 function cosAll(i) {
@@ -482,6 +482,7 @@ function updateScore() {
 
 // ───────── 첫 화면 ─────────
 function title() {
+  onLeave();
   G = null;
   PLAYERS = soloPlayers();
   updateScore();
@@ -492,7 +493,7 @@ function title() {
     '<div class="step"><div class="num">3</div><b>맞힌다</b><span>맞히면 점수를 얻고, 아무도 못 맞히면 출제자가 얻습니다</span></div>' +
     '</div>' +
     '<div class="tip">반대말도, 늘 같이 쓰는 말도 높게 나옵니다. <b>95%는 넘되 뻔하지 않게!</b></div>' +
-    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">혼자 하기</button><button id="multi" style="background:var(--warm)">여럿이 하기</button><button class="ghost" id="prac">연습 한 판 (1분)</button></div>' +
+    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">혼자 하기</button><button id="multi" style="background:var(--warm)">여럿이 하기</button><button id="online" style="background:var(--ok)">온라인으로 하기</button><button class="ghost" id="prac">연습 한 판 (1분)</button></div>' +
     (localStorage.getItem('hint95_practiced') ? '' : '<div class="dim" style="margin-top:8px">처음이라면 연습부터 해 보세요</div>') +
     '<details><summary>자세한 규칙</summary><ul class="rules">' +
     '<li>모두가 한 번씩 출제하면 1라운드입니다. ' + GAME_ROUNDS + '라운드를 합니다.</li>' +
@@ -503,9 +504,11 @@ function title() {
     '<li>시작할 때 순번을 뽑고, 순번대로 단어 ' + PACK + '개가 든 봉투를 고릅니다. 그중 라운드마다 쓸 단어를 정합니다. 2라운드는 순번을 새로 뽑습니다.</li>' +
     '<li>비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다. 비밀 단어와 같은 말(달걀–계란)은 정답으로 인정됩니다.</li>' +
     '<li>여럿이 하기는 한 기기를 돌려 가며 합니다. 2~4명이 할 수 있고, 남는 자리는 탐정이 채웁니다.</li>' +
+    '<li>온라인으로 하기는 각자 자기 폰으로 합니다. 한 사람이 방을 만들고 나머지는 방 코드로 들어옵니다. 방을 만든 사람이 화면을 닫으면 방이 끝납니다.</li>' +
     '</ul></details></div>';
   $('start').onclick = () => { PLAYERS = soloPlayers(); setup(); };
   $('multi').onclick = multiSetup;
+  $('online').onclick = () => onlineHome();
   $('prac').onclick = practice;
 }
 
@@ -654,8 +657,8 @@ function startWord(s, hinter) {
 // 한 장짜리 출제 화면. 비밀 단어는 출제자만 보는 동안(hidden=false 인 사람 출제)과 끝난 뒤에만 보인다.
 function stage(slots, action) {
   const w = G.w, mine = PLAYERS[w.hinter].human;
-  const show = w.ended || (mine && (!w.hidden || !isMulti()));
-  const veil = isMulti() && mine && w.hidden && !w.ended;
+  const show = w.show !== undefined ? w.show : (w.ended || (mine && (!w.hidden || !isMulti())));
+  const veil = w.veil !== undefined ? false : (isMulti() && mine && w.hidden && !w.ended);
   let board = '';
   for (let r = 1; r <= w.round; r++) {
     let rs = w.log.filter(t => t.round === r);
@@ -914,8 +917,469 @@ function finish() {
   $('again').onclick = title;
 }
 
+// ───────── 온라인(각자 폰) ─────────
+// 방장 브라우저가 게임을 진행하고, 나머지는 방 코드로 접속한다(브라우저끼리 직접 연결, PeerJS 공개 중계).
+// 방장은 S(진짜 상태)를 들고 있고, 사람마다 볼 수 있는 것만 추린 view 를 보내 준다. 화면은 view 로만 그린다.
+const ON = { peer: null, host: false, room: '', conns: {}, conn: null, S: null, view: null, name: '', token: '', timer: null, rid: 0, logLen: 0 };
+
+function onLeave() {
+  clearTimeout(ON.timer);
+  try { if (ON.peer) ON.peer.destroy(); } catch (e) {}
+  ON.peer = null; ON.host = false; ON.conns = {}; ON.conn = null; ON.S = null; ON.view = null; ON.rid = 0;
+}
+
+function loadPeer() {
+  return new Promise((res, rej) => {
+    if (window.Peer) return res();
+    const s = document.createElement('script');
+    s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+    s.onload = () => res();
+    s.onerror = () => rej(new Error('연결 도구를 불러오지 못했습니다.'));
+    document.head.appendChild(s);
+  });
+}
+
+function onlineHome(msg) {
+  onLeave();
+  G = null;
+  PLAYERS = soloPlayers();
+  updateScore();
+  const pre = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  const nm = localStorage.getItem('hint95_name') || '';
+  $('view').innerHTML = '<div class="card"><h2>온라인으로 하기</h2>' +
+    '<div class="dim">각자 자기 폰으로 합니다. 한 사람이 방을 만들고, 나머지는 방 코드로 들어옵니다. 2~4명, 남는 자리는 탐정이 채웁니다.</div>' +
+    (msg ? '<div class="msg" style="margin-top:10px">' + esc(msg) + '</div>' : '') +
+    '<div class="actt" style="margin-top:16px">내 이름</div><div class="row"><input id="onname" maxlength="6" placeholder="이름 (6자까지)" value="' + esc(nm) + '"></div>' +
+    '<div class="actt" style="margin-top:16px">방 코드<small>받은 코드가 있으면 넣고 들어가기</small></div>' +
+    '<div class="row"><input id="oncode" maxlength="4" placeholder="예: K7QM" value="' + esc(pre) + '" style="text-transform:uppercase;letter-spacing:4px"><button id="onjoin">들어가기</button></div>' +
+    '<div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap"><button id="onmake" style="background:var(--warm)">새 방 만들기</button><button class="ghost" id="again">뒤로</button></div>' +
+    '<div class="msg" id="msg"></div></div>';
+  const name = () => { const v = $('onname').value.trim().slice(0, 6); if (v) localStorage.setItem('hint95_name', v); return v; };
+  $('onmake').onclick = () => { const n = name(); if (!n) { $('msg').textContent = '이름을 먼저 넣어 주세요.'; return; } onHost(n); };
+  $('onjoin').onclick = () => {
+    const n = name(), c = $('oncode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!n) { $('msg').textContent = '이름을 먼저 넣어 주세요.'; return; }
+    if (c.length !== 4) { $('msg').textContent = '방 코드 네 글자를 넣어 주세요.'; return; }
+    onJoin(n, c);
+  };
+  $('again').onclick = () => { history.replaceState(null, '', location.pathname); title(); };
+}
+
+function onBusy(text) { $('view').innerHTML = '<div class="card dim">' + text + '</div>'; }
+
+// ── 방장 ──
+async function onHost(name) {
+  onBusy('방을 만드는 중…');
+  try { await loadPeer(); } catch (e) { return onlineHome(e.message); }
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const tryOpen = left => {
+    let code = '';
+    for (let i = 0; i < 4; i++) code += abc[Math.floor(Math.random() * abc.length)];
+    const peer = new Peer('hint95-' + code);
+    peer.on('open', () => {
+      ON.peer = peer; ON.host = true; ON.room = code; ON.name = name;
+      ON.S = { v: 0, phase: 'lobby', room: code, players: [{ name, face: FACES[0], human: true, online: true, token: 'host' }], pts: [0, 0, 0, 0], order: [0, 1, 2, 3], round: 1, turn: 0, cur: -1, env: [], choice: [], chosen: {}, given: {}, w: null, reveal: null, record: [], note: '', think: '' };
+      peer.on('connection', conn => {
+        conn.on('data', m => hostMsg(conn, m));
+        conn.on('close', () => { const seat = hostSeatOf(conn); if (seat > 0) { ON.S.players[seat].online = false; delete ON.conns[seat]; hostSend(); } });
+      });
+      hostSend();
+    });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && left > 0) { try { peer.destroy(); } catch (x) {} return tryOpen(left - 1); }
+      if (!ON.peer) onlineHome('방을 만들지 못했습니다. 네트워크가 이 연결 방식을 막고 있을 수 있습니다. (' + e.type + ')');
+    });
+  };
+  tryOpen(5);
+}
+
+function hostSeatOf(conn) { for (const k in ON.conns) if (ON.conns[k] === conn) return +k; return -1; }
+
+function hostMsg(conn, m) {
+  const S = ON.S;
+  if (!S || !m) return;
+  if (m.t === 'hello') {
+    const name = String(m.name || '').slice(0, 6) || '손님';
+    let seat = S.players.findIndex(p => p.human && p.token === m.token && p.token !== 'host');
+    if (seat < 0) {
+      if (S.phase !== 'lobby') return conn.send({ t: 'kick', m: '게임이 이미 시작된 방입니다.' });
+      if (S.players.length >= 4) return conn.send({ t: 'kick', m: '방이 가득 찼습니다.' });
+      seat = S.players.length;
+      S.players.push({ name, face: FACES[seat], human: true, online: true, token: String(m.token || '') });
+    }
+    S.players[seat].online = true;
+    ON.conns[seat] = conn;
+    return hostSend();
+  }
+  const seat = hostSeatOf(conn);
+  if (seat > 0) hostAct(seat, m);
+}
+
+function hostSend() {
+  const S = ON.S;
+  S.v++;
+  S.players.forEach((p, seat) => {
+    if (!p.human) return;
+    const view = viewFor(seat);
+    if (seat === 0) onView(view);
+    else if (ON.conns[seat]) { try { ON.conns[seat].send({ t: 'state', view }); } catch (e) {} }
+  });
+}
+
+function hostErr(seat, text) {
+  if (seat === 0) { if ($('msg')) $('msg').textContent = text; } else if (ON.conns[seat]) ON.conns[seat].send({ t: 'err', m: text });
+}
+
+function viewFor(seat) {
+  const S = ON.S, w = S.w, mine = !!w && w.hinter === seat;
+  const need = S.phase === 'choose' ? S.players.map((p, i) => (p.human && !S.chosen[i] ? i : -1)).filter(i => i >= 0)
+    : S.phase === 'guess' ? S.players.map((p, i) => (p.human && i !== w.hinter && S.given[i] === undefined ? i : -1)).filter(i => i >= 0) : [];
+  return {
+    v: S.v, phase: S.phase, room: S.room, you: seat, isHost: seat === 0,
+    players: S.players.map(p => ({ name: p.name, face: p.face, human: !!p.human, desc: p.desc || '', online: p.human ? !!p.online : true })),
+    pts: S.pts, order: S.order, round: S.round, turn: S.turn, cur: S.cur, note: S.note, think: S.think, need,
+    env: S.phase === 'choose' ? S.env[seat] : null, chosen: !!S.chosen[seat],
+    w: w ? { hinter: w.hinter, round: w.round, secret: mine || w.ended ? w.secret : null, ended: w.ended, results: w.results, hist: w.hist,
+      log: w.log.map(t => (mine ? t : { w: t.w, p: t.p, round: t.round, auto: t.auto, parts: null, plain: true })) } : null,
+    reveal: S.phase === 'reveal' ? S.reveal : null, record: S.phase === 'final' ? S.record : null
+  };
+}
+
+function hostAct(seat, m) {
+  const S = ON.S, w = S.w;
+  if (m.t === 'start' && seat === 0 && S.phase === 'lobby') return hostStart();
+  if (m.t === 'again' && seat === 0 && S.phase === 'final') { S.phase = 'lobby'; S.pts = [0, 0, 0, 0]; S.players = S.players.filter(p => p.human); S.w = null; S.record = []; return hostSend(); }
+  if (m.t === 'skip' && seat === 0) return hostSkip();
+  if (m.t === 'choose' && S.phase === 'choose' && !S.chosen[seat]) {
+    const ws = (m.words || []).filter(x => S.env[seat].includes(x));
+    if (ws.length !== GAME_ROUNDS || ws[0] === ws[1]) return;
+    S.choice[seat] = ws; S.chosen[seat] = true;
+    if (S.players.every((p, i) => !p.human || S.chosen[i])) return hostNextTurn();
+    return hostSend();
+  }
+  if (m.t === 'hint' && S.phase === 'hint' && w && w.hinter === seat && !w.locked) {
+    const v = String(m.w || '').trim().replace(/\s+/g, '');
+    if (!/^[가-힣]+$/.test(v)) return hostErr(seat, '한글 명사만 입력할 수 있습니다.');
+    if (v === w.secret || v.includes(w.secret) || w.secret.includes(v)) return hostErr(seat, '비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.');
+    if (w.used.has(v)) return hostErr(seat, '이미 써 본 단어입니다.');
+    const sc = scoreOf(w.secret, v);
+    w.used.add(v);
+    w.log.push({ w: v, p: sc.p, parts: sc.parts, round: w.round });
+    const n = w.log.filter(t => t.round === w.round).length;
+    if (sc.p >= TH) return hostClue(v, sc.p, false);
+    if (n >= MAX_TRY) return hostAutoClue();
+    return hostSend();
+  }
+  if (m.t === 'guess' && S.phase === 'guess' && w && seat !== w.hinter && S.given[seat] === undefined) {
+    const v = String(m.w || '').trim().replace(/\s+/g, '');
+    if (!/^[가-힣]+$/.test(v)) return hostErr(seat, '한글 명사만 입력할 수 있습니다.');
+    if (w.used.has(v)) return hostErr(seat, '출제자가 힌트로 넣어 본 단어는 답이 될 수 없습니다.');
+    if (w.elim.has(v)) return hostErr(seat, '앞 회차에 이미 틀린 답입니다.');
+    S.given[seat] = v;
+    if (S.players.every((p, i) => !p.human || i === w.hinter || S.given[i] !== undefined)) return hostReveal();
+    return hostSend();
+  }
+  if (m.t === 'next' && seat === 0 && S.phase === 'reveal') { clearTimeout(ON.timer); return hostAfterReveal(); }
+}
+
+// 방장이 기다리지 않고 넘길 때: 안 고른 사람은 무작위, 출제자는 AI가 대신 공개, 답 안 낸 사람은 빈 답
+function hostSkip() {
+  const S = ON.S, w = S.w;
+  if (S.phase === 'choose') {
+    S.players.forEach((p, i) => { if (p.human && !S.chosen[i]) { S.choice[i] = S.env[i].slice().sort(() => Math.random() - 0.5).slice(0, GAME_ROUNDS); S.chosen[i] = true; } });
+    return hostNextTurn();
+  }
+  if (S.phase === 'hint' && w && S.players[w.hinter].human && !w.locked) return hostAutoClue();
+  if (S.phase === 'guess') { S.players.forEach((p, i) => { if (p.human && i !== w.hinter && S.given[i] === undefined) S.given[i] = null; }); return hostReveal(); }
+}
+
+function hostStart() {
+  const S = ON.S, hs = S.players.filter(p => p.human);
+  if (hs.length < 2) return;
+  S.players = hs.concat([AI.nun, AI.hong, AI.cho].slice(0, 4 - hs.length));
+  S.pts = [0, 0, 0, 0]; S.round = 1; S.turn = 0; S.cur = -1; S.record = []; S.w = null; S.chosen = {}; S.choice = []; S.reveal = null;
+  S.order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+  const pool = Object.keys(scores).sort(() => Math.random() - 0.5).slice(0, PACK * 4);
+  S.env = [0, 1, 2, 3].map(i => pool.slice(i * PACK, i * PACK + PACK));
+  S.players.forEach((p, i) => { if (!p.human) { S.choice[i] = S.env[i].slice().sort(() => Math.random() - 0.5).slice(0, GAME_ROUNDS); S.chosen[i] = true; } });
+  S.phase = 'choose';
+  hostSend();
+}
+
+function hostNextTurn() {
+  const S = ON.S;
+  if (S.turn >= 4) {
+    if (S.round >= GAME_ROUNDS) { S.phase = 'final'; S.cur = -1; S.w = null; return hostSend(); }
+    S.round++; S.turn = 0;
+    S.order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+  }
+  const h = S.order[S.turn];
+  S.turn++; S.cur = h;
+  S.w = { secret: S.choice[h][S.round - 1], hinter: h, round: 1, clues: [], used: new Set(), elim: new Set(), results: [], log: [], hist: [], ended: false, locked: false };
+  hostHintStart();
+}
+
+function hostHintStart() {
+  const S = ON.S, w = S.w;
+  S.phase = 'hint'; S.given = {}; S.note = ''; S.think = ''; w.locked = false;
+  hostSend();
+  if (!S.players[w.hinter].human) hostAiHint();
+}
+
+function hostPool(w) { return over95(w.secret, w.used); }
+
+function hostClue(c, p, auto) {
+  const S = ON.S, w = S.w;
+  w.locked = true;
+  w.clues.push({ w: c, p, auto });
+  S.note = auto ? MAX_TRY + '번 안에 못 넘겨 AI가 「' + c + '」' + jo(c, '을', '를') + ' 대신 공개했습니다' : '「' + c + '」 ' + fmt(p) + ' 공개';
+  S.think = '';
+  hostSend();
+  clearTimeout(ON.timer);
+  ON.timer = setTimeout(() => { if (ON.S !== S || S.w !== w) return; S.phase = 'guess'; S.given = {}; hostSend(); }, 1600);
+}
+
+function hostAutoClue() {
+  const S = ON.S, w = S.w, pool = hostPool(w);
+  if (!pool.length) { w.ended = true; S.record.push({ round: S.round, hinter: w.hinter, secret: w.secret, winners: [], at: w.round }); return hostNextTurn(); }
+  const c = pool[Math.floor(Math.random() * pool.length)], sc = scoreOf(w.secret, c);
+  w.used.add(c);
+  w.log.push({ w: c, p: sc.p, parts: sc.parts, round: w.round, auto: true });
+  hostClue(c, sc.p, true);
+}
+
+function hostAiHint() {
+  const S = ON.S, w = S.w, me = S.players[w.hinter], pool = hostPool(w);
+  if (!pool.length) return hostAutoClue();
+  const wt = pool.map(c => { const r = danger(w.secret, c).r; return me.style[r === 0 ? 0 : r <= 2 ? 1 : r <= 5 ? 2 : 3]; });
+  let sum = 0;
+  for (const x of wt) sum += x;
+  let r = Math.random() * sum, k = 0;
+  while (k < pool.length - 1 && r >= wt[k]) { r -= wt[k]; k++; }
+  const c = pool[k], t = scores[w.secret];
+  const lows = Object.keys(t).filter(x => { const p = avg(t[x]); return p < TH && p >= 50 && !w.used.has(x) && !x.includes(w.secret) && !w.secret.includes(x); }).sort(() => Math.random() - 0.5);
+  const nLow = Math.min(lows.length, MAX_TRY, Math.max(me.minLow, Math.floor(Math.random() * (me.cap + 1))));
+  const failed = nLow >= MAX_TRY;
+  const seq = failed ? lows.slice(0, MAX_TRY) : lows.slice(0, nLow).concat([c]);
+  let n = 0;
+  S.think = '단어를 고르는 중…';
+  const step = () => {
+    if (ON.S !== S || S.w !== w) return;
+    const x = seq[n], sc = scoreOf(w.secret, x);
+    w.used.add(x);
+    w.log.push({ w: x, p: sc.p, parts: null, plain: true, round: w.round });
+    n++;
+    if (sc.p >= TH) return hostClue(x, sc.p, false);
+    if (n >= seq.length) { S.think = '10번 안에 95%를 넘기지 못했습니다…'; hostSend(); ON.timer = setTimeout(() => { if (ON.S === S && S.w === w) hostAutoClue(); }, 2200); return; }
+    S.think = '아직 95%에 못 미칩니다. 다음 단어를 고르는 중…';
+    hostSend();
+    ON.timer = setTimeout(step, 2800);
+  };
+  clearTimeout(ON.timer);
+  ON.timer = setTimeout(step, 1400);
+}
+
+function hostRanking(w) {
+  const m = new Map(), clueSet = new Set(w.clues.map(c => c.w));
+  for (const c of w.clues) {
+    const list = guess[c.w] || (c.rough = c.rough || roughGuesses(c.w));
+    list.forEach((g, n) => { if (w.elim.has(g) || clueSet.has(g)) return; m.set(g, (m.get(g) || 0) + 1 / (n + 1)); });
+  }
+  return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+}
+
+function hostReveal() {
+  const S = ON.S, w = S.w, R = S.round, h = w.hinter, rank = hostRanking(w);
+  const list = [0, 1, 2, 3].filter(n => n !== h).map(who => S.players[who].human
+    ? { who, g: S.given[who] || null, right: !!S.given[who] && isAnswer(w.secret, S.given[who]) }
+    : Object.assign({ who }, samplePick(S.players[who], rank, w.secret)));
+  const winners = list.filter(x => x.right), solved = winners.length > 0;
+  if (!solved) w.hist.push({ round: w.round, list: list.map(x => ({ who: x.who, g: x.g })) });
+  list.forEach(x => { if (!x.right && x.g) w.elim.add(x.g); });
+  winners.forEach(x => { S.pts[x.who] += R; });
+  if (!solved) S.pts[h] += R;
+  w.results[w.round - 1] = solved ? 'caught' : 'safe';
+  const last = solved || w.round >= ROUNDS;
+  // 점수는 공개 연출이 끝난 뒤에 화면에 반영되도록, 공개 전 점수를 함께 보낸다.
+  const before = S.pts.slice();
+  winners.forEach(x => { before[x.who] -= R; });
+  if (!solved) before[h] -= R;
+  if (last) { w.ended = true; S.record.push({ round: R, hinter: h, secret: w.secret, winners: winners.map(x => x.who), at: w.round }); }
+  S.reveal = { rid: ++ON.rid, list, solved, last, R, hinter: h, winners: winners.map(x => x.who), secret: last ? w.secret : null, before };
+  S.phase = 'reveal';
+  hostSend();
+  clearTimeout(ON.timer);
+  ON.timer = setTimeout(() => { if (ON.S === S && S.phase === 'reveal') hostAfterReveal(); }, (list.length * 1100 + 4200) + (last ? 8000 : 5000));
+}
+
+function hostAfterReveal() {
+  const S = ON.S, w = S.w;
+  if (S.reveal && S.reveal.last) return hostNextTurn();
+  w.round++;
+  hostHintStart();
+}
+
+// ── 손님 ──
+async function onJoin(name, code) {
+  onBusy('방에 들어가는 중…');
+  try { await loadPeer(); } catch (e) { return onlineHome(e.message); }
+  let token = sessionStorage.getItem('hint95_tok_' + code);
+  if (!token) { token = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('hint95_tok_' + code, token); }
+  const peer = new Peer();
+  ON.peer = peer; ON.host = false; ON.room = code; ON.name = name; ON.token = token;
+  let opened = false;
+  peer.on('open', () => {
+    const conn = peer.connect('hint95-' + code, { reliable: true });
+    ON.conn = conn;
+    conn.on('open', () => { opened = true; conn.send({ t: 'hello', name, token }); });
+    conn.on('data', m => {
+      if (m.t === 'state') onView(m.view);
+      else if (m.t === 'err') { if ($('msg')) $('msg').textContent = m.m; const i = $('in'); if (i) i.disabled = false; if ($('go')) $('go').disabled = false; }
+      else if (m.t === 'kick') onlineHome(m.m);
+    });
+    conn.on('close', () => { if (ON.conn === conn) onlineHome('방과의 연결이 끊겼습니다. 같은 코드로 다시 들어가 보세요.'); });
+    setTimeout(() => { if (!opened && ON.conn === conn) onlineHome('방에 연결하지 못했습니다. 코드를 확인하거나, 다른 네트워크(예: 와이파이 대신 데이터)로 시도해 보세요.'); }, 12000);
+  });
+  peer.on('error', e => { if (ON.peer === peer) onlineHome(e.type === 'peer-unavailable' ? '그런 방이 없습니다. 코드를 확인해 주세요.' : '연결하지 못했습니다. 네트워크가 이 연결 방식을 막고 있을 수 있습니다. (' + e.type + ')'); });
+}
+
+function onSend(m) { if (ON.host) hostAct(0, m); else if (ON.conn) { try { ON.conn.send(m); } catch (e) {} } }
+
+// ── 화면 (방장·손님 공통) ──
+function onView(view) {
+  const prev = ON.view;
+  ON.view = view;
+  if (view.phase === 'reveal' && prev && prev.phase === 'reveal' && prev.reveal.rid === view.reveal.rid) return;
+  onRender();
+}
+
+function onGame(v, ptsOverride) {
+  PLAYERS = v.players.map(p => Object.assign({}, p, { name: p.name + (p.human && !p.online ? ' (끊김)' : '') }));
+  const mine = !!v.w && v.w.hinter === v.you;
+  G = { pts: ptsOverride || v.pts, order: v.order, round: v.round, turn: v.turn, cur: v.cur, over: v.phase === 'final', ans: null, shown: ON.shown, record: v.record,
+    w: v.w ? { secret: v.w.secret || '', hinter: v.w.hinter, round: v.w.round, log: v.w.log, hist: v.w.hist, results: v.w.results, ended: v.w.ended, show: mine || v.w.ended, veil: !mine && !v.w.ended } : null };
+}
+
+function onRender() {
+  const v = ON.view;
+  if (!v) return;
+  const inp = $('in'), keep = inp && !inp.disabled ? inp.value : '', hadFocus = inp && document.activeElement === inp;
+  onGame(v, v.phase === 'reveal' ? v.reveal.before : null);
+  if (v.phase !== 'reveal') updateScore();
+  ON.shown = G.shown;
+  const hostBtn = v.isHost ? '<div style="margin-top:14px"><button class="ghost" id="skip" style="font-size:13px;padding:6px 12px">기다리지 않고 넘기기 (방장)</button></div>' : '';
+  const who = n => esc(PLAYERS[n].name);
+  if (v.phase === 'lobby') {
+    const link = location.origin + location.pathname + '?room=' + v.room;
+    const hs = v.players.filter(p => p.human).length;
+    $('board').classList.add('hide');
+    $('view').innerHTML = '<div class="card"><h2>온라인 방</h2><div class="dim">아래 코드를 같이 할 사람에게 알려 주세요.</div>' +
+      '<div style="font-size:54px;font-weight:800;letter-spacing:10px;color:var(--warm);margin:8px 0 2px">' + v.room + '</div>' +
+      '<div class="row"><input id="onlink" readonly value="' + esc(link) + '" style="font-size:13px"><button class="ghost" id="oncopy">주소 복사</button></div>' +
+      '<div class="actt" style="margin-top:18px">들어온 사람<small>' + hs + ' / 4 · 남는 자리는 탐정이 채웁니다</small></div>' +
+      '<div class="orderline">' + v.players.map((p, i) => '<span>' + p.face + ' ' + esc(p.name) + (i === 0 ? ' (방장)' : '') + (i === v.you ? ' · 나' : '') + '</span>').join('') + '</div>' +
+      '<div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">' + (v.isHost ? '<button id="start"' + (hs < 2 ? ' disabled' : '') + '>시작</button>' + (hs < 2 ? '<span class="dim">한 명 더 들어오면 시작할 수 있습니다</span>' : '') : '<span class="dim">방장이 시작하기를 기다리는 중…</span>') +
+      '<button class="ghost" id="again">나가기</button></div></div>';
+    $('oncopy').onclick = () => { const el = $('onlink'); el.select(); try { navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); } $('oncopy').textContent = '복사됨'; };
+    if ($('start')) $('start').onclick = () => onSend({ t: 'start' });
+    $('again').onclick = () => onlineHome();
+    return;
+  }
+  if (v.phase === 'choose') {
+    if (v.chosen) {
+      $('view').innerHTML = '<div class="card"><h2>단어를 정했습니다</h2><div class="dim">다른 사람을 기다리는 중: ' + v.need.map(who).join(', ') + '</div>' + hostBtn + '</div>';
+    } else {
+      const sel = ON.sel && ON.selV === v.room + v.round ? ON.sel : (ON.sel = [], ON.selV = v.room + v.round, ON.sel);
+      const draw = () => {
+        $('view').innerHTML = '<div class="card"><h2>내 봉투 · 라운드마다 쓸 단어를 고르세요</h2>' +
+          '<div class="dim">먼저 누른 단어가 1라운드(1점씩), 다음에 누른 단어가 2라운드(2점씩)의 비밀 단어가 됩니다. 다시 누르면 취소됩니다.</div>' +
+          '<div class="wordpick">' + v.env.map(w => { const k = sel.indexOf(w); return '<button data-w="' + w + '" class="' + (k >= 0 ? 'r' + (k + 1) : '') + '">' + w + '<small>' + (k >= 0 ? (k + 1) + '라운드' : '') + '</small></button>'; }).join('') + '</div>' +
+          '<div style="margin-top:16px"><button id="start"' + (sel.length < GAME_ROUNDS ? ' disabled' : '') + '>정했어요</button></div>' + hostBtn + '</div>';
+        $('view').querySelectorAll('.wordpick button').forEach(b => b.onclick = () => { const k = sel.indexOf(b.dataset.w); if (k >= 0) sel.splice(k, 1); else if (sel.length < GAME_ROUNDS) sel.push(b.dataset.w); draw(); });
+        $('start').onclick = () => { onSend({ t: 'choose', words: sel.slice() }); ON.sel = null; };
+        if ($('skip')) $('skip').onclick = () => onSend({ t: 'skip' });
+      };
+      draw();
+      return;
+    }
+    if ($('skip')) $('skip').onclick = () => onSend({ t: 'skip' });
+    return;
+  }
+  if (v.phase === 'final') {
+    const rows = v.players.map((p, n) => ({ n, name: esc(p.name), face: p.face, human: p.human, pts: v.pts[n] })).sort((a, b) => b.pts - a.pts);
+    const top = rows[0].pts, firsts = rows.filter(r => r.pts === top);
+    $('view').innerHTML = '<div class="card"><h2>최종 결과</h2><div class="verdict" style="color:' + (firsts.some(r => r.n === v.you) ? 'var(--ok)' : 'var(--warm)') + '">' + firsts.map(r => r.name).join(', ') + (firsts.length > 1 ? ' 공동 우승' : ' 우승') + '</div>' +
+      '<table><tr><th>순위</th><th>점수</th></tr>' + rows.map((r, i) => '<tr><td class="' + (r.n === v.you ? 'me' : '') + '">' + (i + 1) + '. ' + r.face + ' ' + r.name + '</td><td>' + r.pts + '</td></tr>').join('') + '</table>' +
+      '<div class="dim" style="margin-top:18px">이번 게임의 비밀 단어</div><table><tr><th>출제</th><th>비밀 단어</th><th>결과</th></tr>' +
+      (v.record || []).map(r => '<tr><td>' + r.round + '라운드 ' + PLAYERS[r.hinter].face + ' ' + who(r.hinter) + '</td><td style="font-weight:800;color:var(--warm)">' + r.secret + '</td><td>' + (r.winners.length ? r.at + '회차에 ' + r.winners.map(who).join(', ') : '아무도 못 맞힘') + '</td></tr>').join('') + '</table>' +
+      '<div style="margin-top:16px;display:flex;gap:10px">' + (v.isHost ? '<button id="start">같은 방에서 한 판 더</button>' : '<span class="dim">방장이 한 판 더를 누르면 이어집니다</span>') + '<button class="ghost" id="again">나가기</button></div></div>';
+    if ($('start')) $('start').onclick = () => onSend({ t: 'again' });
+    $('again').onclick = () => onlineHome();
+    return;
+  }
+  const w = v.w, mine = w.hinter === v.you, hn = who(w.hinter);
+  if (v.phase === 'hint') {
+    const cur = w.log.filter(t => t.round === w.round), fresh = w.log.length > ON.logLen;
+    if (fresh) sfx(w.log[w.log.length - 1].p >= TH ? 'hit' : 'tick');
+    ON.logLen = w.log.length;
+    const locked = !!v.note;
+    const action = locked ? '<div class="actt">' + esc(v.note) + '</div><div class="dim">곧 답을 받습니다…</div>'
+      : mine ? '<div class="actt">힌트 넣기<small>95% 이상이 나오면 그 단어가 공개됩니다</small></div><div class="row"><input id="in" placeholder="명사를 입력하세요" autocomplete="off" maxlength="12"><button id="go">채점</button></div><div class="msg" id="msg"></div><div class="dim" style="font-size:12.5px">블록 아래 작은 숫자는 의미 · 문맥 · 관계 점수입니다. 다른 사람에게는 %만 보입니다.</div>'
+      : '<div class="actt">' + iga(hn) + ' 힌트를 찾는 중</div><div class="dim">' + esc(v.think || '95%를 넘는 단어가 나오면 답을 받습니다. 시도 기록도 단서입니다.') + '</div>' + (PLAYERS[w.hinter].human ? hostBtn : '');
+    $('view').innerHTML = stage(locked ? 0 : MAX_TRY, action);
+    if (fresh && $('tries')) $('tries').innerHTML = gridHtml(cur, locked ? 0 : MAX_TRY, true);
+    if ($('left')) $('left').textContent = mine ? '남은 시도 ' + (MAX_TRY - cur.length) : cur.length ? cur.length + '번째 시도' : '';
+    if ($('in')) {
+      const submit = () => { const x = $('in').value.trim().replace(/\s+/g, ''); if (!x) return; $('msg').textContent = ''; $('in').value = ''; onSend({ t: 'hint', w: x }); };
+      $('go').onclick = submit;
+      $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
+      $('in').focus();
+    }
+    if ($('skip')) $('skip').onclick = () => onSend({ t: 'skip' });
+    return;
+  }
+  if (v.phase === 'guess') {
+    const can = !mine && v.need.includes(v.you);
+    const action = can ? '<div class="actt">비밀 단어는 무엇일까요?<small>' + esc(v.note) + '</small></div><div class="row"><input id="in" placeholder="비밀 단어라고 생각하는 명사" autocomplete="off" maxlength="12"><button id="go">답 내기</button></div><div class="msg" id="msg"></div>'
+      : '<div class="actt">' + (mine ? '모두의 답을 기다리는 중' : '답을 냈습니다') + '<small>' + esc(v.note) + '</small></div><div class="dim">아직 안 낸 사람: ' + (v.need.map(who).join(', ') || '없음') + '</div>' + hostBtn;
+    $('view').innerHTML = stage(0, action);
+    if ($('in')) {
+      if (keep) $('in').value = keep;
+      const submit = () => { const x = $('in').value.trim().replace(/\s+/g, ''); if (!x) return; $('msg').textContent = ''; $('in').disabled = true; $('go').disabled = true; onSend({ t: 'guess', w: x }); };
+      $('go').onclick = submit;
+      $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
+      if (hadFocus || !keep) $('in').focus();
+    }
+    if ($('skip')) $('skip').onclick = () => onSend({ t: 'skip' });
+    return;
+  }
+  if (v.phase === 'reveal') onReveal(v);
+}
+
+async function onReveal(v) {
+  const rv = v.reveal, R = rv.R, w = v.w;
+  updateScore();
+  ON.shown = G.shown;
+  $('view').innerHTML = stage(0, '<div class="actt">모두 답을 냈습니다<small>' + esc(v.note) + '</small></div><div id="after"></div>');
+  const game = G;
+  await showGuesses(rv.list.map(x => Object.assign({}, x)));
+  if (ON.view !== v || G !== game) return;
+  G.pts = v.pts;
+  updateScore();
+  ON.shown = G.shown;
+  const names = rv.winners.map(n => esc(PLAYERS[n].name)).join(', '), iWon = rv.winners.includes(v.you), hn = esc(PLAYERS[rv.hinter].name);
+  const box = rv.secret ? '<div class="answer"><span class="lb">정답</span><span class="wd">' + rv.secret + '</span></div>' : '';
+  const verdict = rv.solved
+    ? box + '<div class="verdict" style="color:' + (iWon ? 'var(--ok)' : 'var(--hot)') + '">' + names + ' +' + R + '점</div>' + sameNote(rv.secret, rv.list.filter(x => x.right))
+    : box + '<div class="verdict" style="color:var(--warm)">' + (rv.last ? '끝까지 아무도 못 맞혔습니다' : '정답은… 이 중에 없습니다') + ' · ' + hn + ' +' + R + '점</div>';
+  $('after').innerHTML = verdict + '<div class="dim">곧 다음으로 넘어갑니다…</div>' + (v.isHost ? '<div style="margin-top:10px"><button id="next">바로 넘기기 (방장)</button></div>' : '');
+  if (rv.last) popAnswer(rv.secret, rv.solved ? names + ' +' + R + '점' : '끝까지 아무도 못 맞혔습니다', rv.solved ? (iWon ? 'var(--ok)' : 'var(--hot)') : 'var(--ink)');
+  if ($('next')) { $('next').onclick = () => onSend({ t: 'next' }); $('next').scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}
+
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.repeat) return;
+  if (e.target && e.target.tagName === 'INPUT' && e.target.id !== 'in') return;
   const inp = $('in');
   if (inp && !inp.disabled) return;
   const b = $('next') || $('start') || $('again');
