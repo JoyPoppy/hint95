@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>아슬아슬 95</title>
+<meta name="description" content="들키지 않고 95%를 넘겨라. 비밀 단어와 95% 이상 이어지는 힌트를 찾되, 탐정들에게 들키면 안 되는 단어 추리 게임.">
+<meta property="og:title" content="아슬아슬 95">
+<meta property="og:description" content="들키지 않고 95%를 넘겨라 — 단어 연관도 추리 게임">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#12141b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2312141b'/%3E%3Ctext x='50' y='68' font-size='54' font-weight='800' text-anchor='middle' fill='%23ff7a59' font-family='sans-serif'%3E95%3C/text%3E%3C/svg%3E">
 <style>
   :root { --bg:#12141b; --card:#1c2029; --line:#2d3340; --ink:#eceef4; --dim:#8a92a6; --hot:#ff7a59; --warm:#f2c14e; --cool:#5aa9e6; --ok:#58c98b; }
   * { box-sizing:border-box; }
@@ -121,6 +127,7 @@
   .rv { position:relative; background:#262c38; border:2px solid var(--line); border-radius:14px; padding:12px 8px 14px; text-align:center; transition:transform .35s, border-color .35s, background .35s, opacity .35s, box-shadow .35s; }
   .rv .rf { font-size:26px; line-height:1.1; }
   .rv .rn { font-size:12.5px; color:var(--dim); }
+  @media (max-width:560px) { .reveal { grid-template-columns:repeat(3,1fr); gap:8px; } .rv { padding:10px 4px 12px; } .rv .ra { font-size:19px !important; min-height:30px !important; } .top h1 { font-size:22px; } .top .sc { font-size:12.5px; } .pop .wd { font-size:44px; } }
   .rv .ra { font-size:27px; font-weight:800; margin-top:6px; min-height:40px; color:#4a5263; word-break:keep-all; line-height:1.3; }
   .rv.flip { animation:flip .55s ease; }
   .rv.flip .ra { color:var(--ink); }
@@ -141,6 +148,12 @@
   .pop .sb { margin-top:8px; font-size:17px; font-weight:700; }
   @keyframes fadein { from { opacity:0; } to { opacity:1; } }
   @keyframes fadeout { to { opacity:0; } }
+  .topr { display:flex; align-items:center; gap:10px; }
+  .sndbtn { padding:5px 9px; font-size:16px; line-height:1; border-radius:8px; }
+  .coach { background:rgba(90,169,230,.1); border:1px solid rgba(90,169,230,.45); border-radius:12px; padding:12px 14px; margin-bottom:12px; font-size:14.5px; line-height:1.55; }
+  .coach b { color:var(--cool); }
+  .coach .chips { margin-top:8px; }
+  .coach .chips span { color:var(--ink); border-color:rgba(90,169,230,.6); font-size:14px; padding:4px 12px; }
   .hist { margin-top:14px; display:flex; flex-direction:column; gap:6px; }
   .hist .hrow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:13.5px; color:var(--dim); }
   .hist .hrow b { color:var(--ink); font-size:13.5px; min-width:74px; }
@@ -170,7 +183,7 @@
 <main>
   <div class="top">
     <h1>아슬아슬 <b>95</b></h1>
-    <div class="sc" id="scorebar"></div>
+    <div class="topr"><div class="sc" id="scorebar"></div><button class="ghost sndbtn" id="snd" title="효과음 켜기/끄기"></button></div>
   </div>
   <div class="board hide" id="board"></div>
   <div id="view"><div class="card dim">불러오는 중…</div></div>
@@ -195,6 +208,40 @@ const avg = v => (v[0] + v[1] + v[2]) / 3;
 const jo = (s, a, b) => ((s.charCodeAt(s.length - 1) - 0xAC00) % 28 ? a : b);
 const iga = s => s + ((s.charCodeAt(s.length - 1) - 0xAC00) % 28 ? '이' : '가');
 
+const SND = { on: localStorage.getItem('hint95_snd') !== '0', ctx: null };
+const SFX = {
+  tick: [[620, 0, 0.05]],
+  hit: [[660, 0, 0.1], [880, 0.1, 0.1], [1320, 0.2, 0.25]],
+  flip: [[520, 0, 0.06]],
+  drum: [[300, 0, 0.07], [300, 0.3, 0.07], [300, 0.6, 0.07], [300, 0.9, 0.07]],
+  right: [[784, 0, 0.1], [988, 0.1, 0.1], [1175, 0.2, 0.1], [1568, 0.3, 0.32]],
+  wrong: [[196, 0, 0.18], [147, 0.16, 0.28]],
+  gain: [[1047, 0, 0.08], [1319, 0.09, 0.22]]
+};
+function sfx(name) {
+  if (!SND.on) return;
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    const ctx = SND.ctx || (SND.ctx = new C());
+    if (ctx.state === 'suspended') ctx.resume();
+    const t = ctx.currentTime;
+    for (const n of SFX[name]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = name === 'wrong' || name === 'drum' ? 'triangle' : 'sine';
+      o.frequency.value = n[0];
+      g.gain.setValueAtTime(0.0001, t + n[1]);
+      g.gain.exponentialRampToValueAtTime(0.16, t + n[1] + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + n[2]);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(t + n[1]);
+      o.stop(t + n[1] + n[2] + 0.03);
+    }
+  } catch (e) {}
+}
+function sndLabel() { $('snd').textContent = SND.on ? '🔊' : '🔇'; }
+
 async function load() {
   [scores, guess, words] = await Promise.all(['scores.json', 'guess.json', 'words.json'].map(f => fetch(f, { cache: 'no-store' }).then(r => r.json())));
   words.forEach((w, i) => ix.set(w, i));
@@ -207,6 +254,8 @@ async function load() {
     norms[i] = Math.sqrt(s);
   }
   $('foot').textContent = '프로토타입 · 비밀 단어 ' + Object.keys(scores).length + '개 · 채점표 밖 단어는 어림값(최대 89.9%)으로 나옵니다';
+  sndLabel();
+  $('snd').onclick = () => { SND.on = !SND.on; localStorage.setItem('hint95_snd', SND.on ? '1' : '0'); sndLabel(); sfx('tick'); };
   title();
 }
 
@@ -256,13 +305,16 @@ function updateScore() {
   if (!G) { bd.classList.add('hide'); return; }
   bd.classList.remove('hide');
   const top = Math.max.apply(null, G.pts), shown = G.shown || [0, 0, 0, 0];
+  let gained = false;
   bd.innerHTML = PLAYERS.map((p, n) => {
     const at = G.order.indexOf(n) + 1, cur = G.cur === n && !G.over;
     const badge = cur ? '출제 중' : (at < G.turn || G.over ? '출제 끝' : at + '번째 출제');
     const diff = G.pts[n] - shown[n], an = G.ans && G.ans[n];
+    if (diff > 0) gained = true;
     return '<div class="pl' + (n === 0 ? ' me' : '') + (an && an.st === 'right' ? ' win' : '') + (diff > 0 ? ' gain' : '') + (cur ? ' cur' : '') + (top > 0 && G.pts[n] === top ? ' lead' : '') + '"><div class="f">' + p.face + '</div><div class="n">' + p.name + '</div><div class="s">' + G.pts[n] + '</div><div class="b">' + badge + '</div>' + (G.ans ? '<div class="a ' + (an ? an.st : 'wait') + '">' + (an ? (an.st === 'right' ? '✓ ' : an.st === 'wrong' ? '✕ ' : '') + esc(an.g) : (cur ? '출제자' : '')) + '</div>' : '') + (diff > 0 ? '<span class="plus">+' + diff + '점</span>' : '') + '</div>';
   }).join('');
   G.shown = G.pts.slice();
+  if (gained) setTimeout(() => sfx('gain'), 450);
 }
 
 function title() {
@@ -275,7 +327,7 @@ function title() {
     '<div class="step"><div class="num">3</div><b>맞힌다</b><span>맞히면 점수를 얻고, 아무도 못 맞히면 출제자가 얻습니다</span></div>' +
     '</div>' +
     '<div class="tip">반대말도, 늘 같이 쓰는 말도 높게 나옵니다. <b>95%는 넘되 뻔하지 않게!</b></div>' +
-    '<div style="margin-top:16px"><button id="start">시작</button></div>' +
+    '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="start">시작</button><button class="ghost" id="prac">연습 한 판 (1분)</button>' + (localStorage.getItem('hint95_practiced') ? '' : '<span class="dim">처음이라면 연습부터 해 보세요</span>') + '</div>' +
     '<details><summary>자세한 규칙</summary><ul class="rules">' +
     '<li>모두가 한 번씩 출제하면 1라운드입니다. ' + GAME_ROUNDS + '라운드를 합니다.</li>' +
     '<li>연관도는 AI가 의미 · 문맥 · 관계 세 관점으로 매긴 점수의 평균입니다.</li>' +
@@ -286,6 +338,13 @@ function title() {
     '<li>비밀 단어가 들어간 말은 힌트로 쓸 수 없습니다.</li>' +
     '</ul></details></div>';
   $('start').onclick = setup;
+  $('prac').onclick = practice;
+}
+
+function practice() {
+  G = { pts: [0, 0, 0, 0], played: [], turn: 1, round: 1, order: [0, 1, 2, 3], cur: 0, env: [], choice: [], record: null, practice: true };
+  updateScore();
+  startWord('여름', 0);
 }
 
 function orderLine() {
@@ -394,7 +453,7 @@ function pick() {
 
 function startWord(s, hinter) {
   G.played.push(s);
-  try { const seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); seen.push(s); localStorage.setItem('hint95_seen', JSON.stringify(seen)); } catch (e) {}
+  if (!G.practice) { try { const seen = JSON.parse(localStorage.getItem('hint95_seen') || '[]'); seen.push(s); localStorage.setItem('hint95_seen', JSON.stringify(seen)); } catch (e) {} }
   G.w = { secret: s, hinter, round: 1, clues: [], used: new Set(), elim: new Set(), earned: 0, results: [], tries: [], log: [], mine: [], hist: [], ended: false };
   if (hinter === 0) round(); else aiRound();
 }
@@ -466,7 +525,8 @@ function round() {
   updateScore();
   const w = G.w;
   w.tries = [];
-  $('view').innerHTML = stage(MAX_TRY, '<div class="actt">힌트 넣기<small>95% 이상이 나오면 그 단어가 공개됩니다</small></div>' +
+  const coach = G.practice ? '<div class="coach" id="coach"><b>연습 1 / 2 · 내가 출제자입니다.</b> 비밀 단어는 「' + w.secret + '」. 이 단어와 이어지는 명사를 넣어 보세요. 95%를 넘는 단어를 찾는 것이 목표입니다. 직접 쳐도 되고, 아래 단어를 왼쪽부터 눌러 봐도 됩니다.<div class="chips"><span data-w="자동차">자동차</span><span data-w="땀">땀</span><span data-w="겨울">겨울</span></div></div>' : '';
+  $('view').innerHTML = stage(MAX_TRY, coach + '<div class="actt">힌트 넣기<small>95% 이상이 나오면 그 단어가 공개됩니다</small></div>' +
     '<div class="row"><input id="in" placeholder="명사를 입력하세요" autocomplete="off" maxlength="12"><button id="go">채점</button></div>' +
     '<div class="msg" id="msg"></div><div class="dim" style="font-size:12.5px">블록 아래 작은 숫자는 의미 · 문맥 · 관계 점수입니다.</div>');
   const left = () => { $('left').textContent = '남은 시도 ' + (MAX_TRY - w.tries.length); };
@@ -487,13 +547,16 @@ function round() {
     $('in').value = '';
     const hit = t.p >= TH;
     $('tries').innerHTML = gridHtml(w.tries, MAX_TRY, true);
+    sfx(hit ? 'hit' : 'tick');
     left();
+    if (G.practice && !hit && $('coach')) $('coach').firstChild.nextSibling.textContent = ' 「' + t.w + '」' + jo(t.w, '은', '는') + ' ' + fmt(t.p) + '. ' + (t.p >= 85 ? '아깝습니다. 조금만 더 가까운 단어를 찾아보세요.' : t.p >= 50 ? '이어지긴 하지만 멀어요. 「여름」 하면 바로 떠오르는 말을 넣어 보세요.' : '거의 무관한 단어는 이렇게 낮게 나옵니다.') + ' 뜻이 반대인 말도 높게 나옵니다.';
     if (hit) return reveal(t, true);
     if (w.tries.length >= MAX_TRY) return failRound();
     $('in').focus();
   };
   $('go').onclick = submit;
   $('in').onkeydown = e => { if (e.key === 'Enter') submit(); };
+  if ($('coach')) $('coach').querySelectorAll('.chips span').forEach(c => c.onclick = () => { $('in').value = c.dataset.w; submit(); });
   $('in').focus();
 }
 
@@ -545,10 +608,13 @@ async function showGuesses(list) {
     const el = $('rv' + n);
     el.querySelector('.ra').textContent = x.g || '모르겠다';
     el.classList.add('flip');
+    sfx('flip');
   }
   await sleep(1000);
   $('after').innerHTML = '<div class="verdict drum">정답은…</div>';
+  sfx('drum');
   await sleep(1700);
+  sfx(list.some(x => x.right) ? 'right' : 'wrong');
   list.forEach((x, n) => {
     G.ans[x.who].st = x.right ? 'right' : 'wrong';
     const el = $('rv' + n);
@@ -586,6 +652,14 @@ async function reveal(t, passed) {
     : '<div class="verdict" style="color:var(--ok)">아무도 못 맞혔습니다 · 나 +' + gain + '점</div>';
   $('after').innerHTML = verdict + (last ? '' : '<div class="dim" style="margin-bottom:10px">다음 회차에는 새로운 95% 단어가 필요합니다. 탐정들은 공개된 단어를 모두 겹쳐 보고, 틀린 답은 지웁니다.</div>') +
     '<button id="next">' + (last ? nextLabel() : (w.round + 1) + '회차로') + '</button>' + (last ? summaryHtml() : '') + '<div style="height:6px"></div>';
+  if (G.practice) {
+    const d = danger(w.secret, t.w);
+    localStorage.setItem('hint95_practiced', '1');
+    $('after').innerHTML = verdict + '<div class="coach" style="margin-top:10px"><b>연습 2 / 2 · 이렇게 됩니다.</b> 탐정들은 「' + esc(t.w) + '」만 보고 비밀 단어를 맞히려 합니다. 이 단서를 본 탐정은 「' + w.secret + '」을 <b>' + d.t + '</b>했습니다. 뻔한 단서일수록 들키고, 아무도 못 맞히면 출제자가 점수를 얻습니다.<br><br>실전에서는 탐정들도 돌아가며 출제하고, 그때는 내가 맞히는 쪽이 됩니다. <b>95%는 넘되 뻔하지 않은 단어</b>를 찾아보세요.</div><div style="margin-top:12px;display:flex;gap:10px"><button id="next">진짜 게임 시작</button><button class="ghost" id="again">연습 다시</button></div>';
+    $('next').onclick = setup;
+    $('again').onclick = practice;
+    return;
+  }
   $('next').onclick = () => { if (last) nextTurn(); else { w.round++; round(); } };
   autoNext(last ? 9 : 5);
 }
@@ -692,6 +766,7 @@ async function aiRound() {
     w.log.push(row);
     $('left').textContent = (n + 1) + '번째 시도';
     shownTries.push(row);
+    sfx(row.p >= TH ? 'hit' : 'tick');
     $('tries').innerHTML = gridHtml(shownTries, MAX_TRY, true);
     $('think').textContent = row.p >= TH ? '95%를 넘겼습니다!' : (n === seq.length - 1 ? '10번 안에 95%를 넘기지 못했습니다. AI가 95% 이상인 단어를 대신 고릅니다…' : '아직 95%에 못 미칩니다. 다음 단어를 고르는 중…');
   }
